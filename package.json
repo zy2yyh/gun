@@ -1,0 +1,25 @@
+{
+  "name": "gun",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "gun - 原创雨夜水电站潜入撤离第一人称射击游戏（Three.js + WebGL 2 全程序化单文件 FPS）",
+  "homepage": "https://zy2yyh.github.io/gun/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zy2yyh/gun.git"
+  },
+  "scripts": {
+    "dev": "vite",
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build-singlefile.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "vite": "6.0.7"
+  }
+}
