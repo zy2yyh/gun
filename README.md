@@ -36,7 +36,7 @@ An original rainy-night alpine hydroelectric infiltration & extraction first-per
 ## Key Features
 
 - **100% Procedural & Standalone Single-File Delivery**: Zero external `.glb`, `.png`, `.hdr`, font, or audio files. Vite builds an IIFE bundle inlined into a single `dist/gun.html` (`~1.52 MB`) that runs completely offline by double-clicking in any modern desktop browser.
-- **Built-In Internationalization (EN / 中文)**: Automatically matches English or Simplified Chinese from browser locale, with zero-reload live switching in the Title top bar and Settings menu (or via `?lang=en` / `?lang=zh`).
+- **Built-In Internationalization (EN / 中文)**: Automatically matches English or Simplified Chinese from browser locale, with zero-reload live switching in the Title top bar and Settings menu (or via `?lang=en` / `?lang=zh`) covering both **all 2D UI/HUD/missions** and **all 20 3D facility lightboxes, dynamic status signs, Mimic Bus header, shift patrol log, switchgear notes & wall stencils**.
 - **Real-Time Rainy-Night Rendering & Living World**:
   - Local planar puddle reflections, ACES Filmic tone mapping, restrained bloom, layered alpine atmospheric fog, rain streaks sliding down glass, distant lightning illuminating mountain ridges, eaves drips, steam vents, rotating fans, wind-swaying cables, and puddle ripples.
   - Cohesive industrial world-building (**HELIOS HYDROELECTRIC FACILITY · SECTOR 07 · EL. 1,472M**) with environmental storytelling props and interactive/destructible elements (shattering windows & ceramic mug, breakable bulbs/monitors, surface-specific sparks/dust/splashes).
@@ -155,7 +155,7 @@ Original Chinese design specification: [`gun.md`](./gun.md).
 - **Frame Rate**: Locked **`60 FPS` (`16.6–16.7 ms`)** across all 22 facility camera angles
 - **Rendering Budget**: Spawn **`345` Draw Calls / `265k` TRIS**
 - **Standalone Bundle**: `dist/gun.html` ≈ **`1.52 MB`** (`< 2.00 MB` budget), strictly **`1` local request / `0` external requests / `0` console or WebGL errors** offline
-- **Automated Suite**: **`178 / 178` passing** (including 10× consecutive restart zero-leak endurance, dual `A→B` / `B→A` extraction verification, and EN/ZH i18n completeness)
+- **Automated Suite**: **`180 / 180` passing** (including 10× consecutive restart zero-leak endurance, dual `A→B` / `B→A` extraction verification, and EN/ZH 2D+3D signage completeness)
 
 ---
 

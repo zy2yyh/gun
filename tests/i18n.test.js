@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   DICT,
   ZONE_EN_MAP,
+  SIGN_3D_EN_BY_ID,
+  STORY_3D_BOARDS,
   normalizeLang,
   detectInitialLang,
   getLang,
@@ -11,7 +13,13 @@ import {
   onLangChange,
   t,
   translateZoneName,
+  getLocalizedSignContent,
+  getDynamicBreakerSignStyle,
+  getDynamicDoorSignStyle,
+  getStoryBoardContent,
 } from '../src/i18n/i18n.js';
+import * as THREE from 'three';
+import { buildLevelScene, syncLevelSignLanguage } from '../src/level/levelBuilder.js';
 import { MissionSystem } from '../src/mission/missionSystem.js';
 import { AudioSystem } from '../src/audio/audioSystem.js';
 import {
@@ -149,10 +157,118 @@ test('i18n template interpolation replaces variables cleanly and preserves missi
   assert.equal(t('nonexistent.key', null, 'en'), 'nonexistent.key');
 });
 
+test('3D signage dictionaries cover all 20 level signs, dynamic breaker/door signs & story boards with zero EN CJK', () => {
+  const levelData = createLevelData();
+  assert.ok(levelData.signs.length >= 20, `Expected >= 20 mounted 3D signs, got ${levelData.signs.length}`);
+  for (const s of levelData.signs) {
+    assert.ok(SIGN_3D_EN_BY_ID[s.id], `Missing English 3D sign mapping for '${s.id}'`);
+    const en = getLocalizedSignContent(s, 'en');
+    assert.ok(en.text && en.text.trim().length > 0, `Empty EN text for '${s.id}'`);
+    assert.equal(CJK_RE.test(en.text), false, `EN 3D sign text leaked CJK on '${s.id}': "${en.text}"`);
+    if (en.subtext) {
+      assert.equal(CJK_RE.test(en.subtext), false, `EN 3D sign subtext leaked CJK on '${s.id}': "${en.subtext}"`);
+    }
+    const zh = getLocalizedSignContent(s, 'zh');
+    assert.equal(zh.text, s.text);
+  }
+
+  for (const key of ['A', 'B']) {
+    for (const isCut of [false, true]) {
+      const st = getDynamicBreakerSignStyle(key, isCut, 'en');
+      assert.equal(CJK_RE.test(st.text), false, `Breaker ${key} EN text leaked CJK: ${st.text}`);
+      assert.equal(CJK_RE.test(st.subtext), false, `Breaker ${key} EN subtext leaked CJK: ${st.subtext}`);
+    }
+  }
+  for (const open of [false, true]) {
+    const st = getDynamicDoorSignStyle(open, ['A', 'B'], 'en');
+    assert.equal(CJK_RE.test(st.text), false, `Door EN text leaked CJK: ${st.text}`);
+    assert.equal(CJK_RE.test(st.subtext), false, `Door EN subtext leaked CJK: ${st.subtext}`);
+  }
+
+  const sbEn = getStoryBoardContent('en');
+  const sbZh = getStoryBoardContent('zh');
+  assert.deepEqual(Object.keys(sbEn).sort(), Object.keys(sbZh).sort());
+  const allEnStrings = [
+    sbEn.rosterHeader,
+    ...sbEn.rosterNormal,
+    ...sbEn.rosterAlert,
+    ...sbEn.noteA,
+    ...sbEn.noteB,
+    ...sbEn.stencilTunnel,
+    ...sbEn.stencilZoneA,
+    ...sbEn.stencilZoneB,
+  ];
+  for (const line of allEnStrings) {
+    assert.ok(line.trim().length > 0);
+    assert.equal(CJK_RE.test(line), false, `STORY_3D_BOARDS.en leaked CJK: "${line}"`);
+  }
+});
+
+test('syncLevelSignLanguage redraws all static, dynamic & story 3D sign textures in-place on live EN<->ZH switch', () => {
+  const prevDoc = globalThis.document;
+  const prevLang = getLang();
+  const drawnTexts = [];
+  const mockGrad = { addColorStop() {} };
+  const makeMockCtx = () => ({
+    fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalAlpha: 1,
+    globalCompositeOperation: 'source-over', font: '', textAlign: '', textBaseline: '',
+    shadowColor: '', shadowBlur: 0, shadowOffsetY: 0,
+    fillRect() {}, strokeRect() {}, clearRect() {}, beginPath() {}, closePath() {},
+    moveTo() {}, lineTo() {}, arc() {}, ellipse() {}, quadraticCurveTo() {}, bezierCurveTo() {},
+    fill() {}, stroke() {}, save() {}, restore() {}, translate() {}, rotate() {}, scale() {},
+    fillText(txt) { drawnTexts.push(String(txt)); },
+    strokeText() {}, setLineDash() {}, clip() {}, rect() {}, drawImage() {},
+    measureText: (txt) => ({ width: String(txt || '').length * 10 }),
+    createLinearGradient: () => mockGrad, createRadialGradient: () => mockGrad,
+    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData() {},
+  });
+  globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => makeMockCtx(), style: {} }) };
+  try {
+    setLang('zh', { persist: false });
+    const scene = new THREE.Scene();
+    const handles = buildLevelScene(scene, createLevelData(), null);
+    const mission = new MissionSystem();
+
+    assert.ok(handles.localizedSignTargets.length >= 10 && handles.localizedSignTargets.length < 20,
+      `Expected deduplicated static sign texture targets (tower faces shared), got ${handles.localizedSignTargets.length}`);
+    assert.equal(typeof handles.refreshStorySignLanguage, 'function');
+
+    drawnTexts.length = 0;
+    setLang('en', { persist: false });
+    assert.equal(syncLevelSignLanguage(handles, mission), true);
+    assert.equal(handles._lastSignLang, 'en');
+    // Idempotent second call in same language does zero redundant canvas redraws
+    assert.equal(syncLevelSignLanguage(handles, mission), false);
+
+    assert.ok(drawnTexts.includes('CENTRAL CONTROL'), 'Expected CENTRAL CONTROL drawn on 3D roof sign');
+    assert.ok(drawnTexts.includes('SUBSTATION'), 'Expected SUBSTATION drawn on 3D Tower A sign');
+    assert.ok(drawnTexts.includes('PUMP HOUSE'), 'Expected PUMP HOUSE drawn on 3D Tower B sign');
+    assert.ok(drawnTexts.includes('← ZONE A SUBSTATION'), 'Expected West directional sign in English');
+    assert.ok(drawnTexts.includes('ZONE B PUMP HOUSE →'), 'Expected East directional sign in English');
+    assert.ok(drawnTexts.includes('CREST CABLE CAR'), 'Expected Dam Crest station sign in English');
+    assert.ok(drawnTexts.includes('BLAST DOOR LOCKED'), 'Expected dynamic door sign in English');
+    assert.ok(drawnTexts.includes('ZONE A SWITCHGEAR'), 'Expected dynamic breaker A sign in English');
+    assert.ok(drawnTexts.includes('HELIOS-07 // SHIFT PATROL LOG'), 'Expected Control Room whiteboard in English');
+    assert.ok(drawnTexts.includes('MAINT NOTICE'), 'Expected Switchgear A sticky note in English');
+
+    // Switch back to ZH and verify Chinese restoration
+    drawnTexts.length = 0;
+    setLang('zh', { persist: false });
+    assert.equal(syncLevelSignLanguage(handles, mission), true);
+    assert.ok(drawnTexts.includes('中央控制室'), 'Expected Chinese roof sign restored');
+    assert.ok(drawnTexts.includes('HELIOS-07 // 值班巡检记录表'), 'Expected Chinese duty whiteboard restored');
+  } finally {
+    setLang(prevLang, { persist: false });
+    globalThis.document = prevDoc;
+  }
+});
+
 test('i18n keeps standalone dist/gun.html well under 2.000 MB hard ceiling', async () => {
   const fs = await import('node:fs');
   const distUrl = new URL('../dist/gun.html', import.meta.url);
   const bytes = fs.statSync(distUrl).size;
   const kb = bytes / 1024;
-  assert.ok(kb <= 1575.0 && bytes < 2097152, `Expected bilingual dist/gun.html <= 1,575.0 KB, got ${kb.toFixed(1)} KB`);
+  assert.ok(kb <= 1585.0 && bytes < 2097152, `Expected bilingual + 3D signage dist/gun.html <= 1,585.0 KB, got ${kb.toFixed(1)} KB`);
 });

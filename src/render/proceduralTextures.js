@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { createSeededRng, GAME_CONFIG } from '../config/gameConfig.js';
+import { getLang } from '../i18n/i18n.js';
 const _MF = 'ui-monospace,monospace';
 const _PI = Math.PI, _min = Math.min, _max = Math.max, _rng = createSeededRng;
 const _fr = (c, f, x, y, w, h) => { c.fillStyle = f; c.fillRect(x, y, w, h); };
@@ -3287,22 +3288,44 @@ function drawSignPictogram(ctx, kind, cx, cy, size, color) {
 function inferSignMetadata(signDef) {
   const id = signDef.id || '';
   const text = signDef.text || '';
-  if (id.includes('_A') || text.includes('A 区') || text.includes('A 变压器')) {
+  if (id.includes('_A') || id === 'sign_dir_west' || text.includes('A 区') || text.includes('A 变压器') || text.includes('ZONE A')) {
     return { code: 'HELIOS-07 // 110kV SUBSTATION', icon: 'bolt' };
   }
-  if (id.includes('_B') || text.includes('B 区') || text.includes('B 排水')) {
+  if (id.includes('_B') || id === 'sign_dir_east' || text.includes('B 区') || text.includes('B 排水') || text.includes('ZONE B')) {
     return { code: 'HELIOS-07 // DRAINAGE PUMP B', icon: 'water' };
   }
-  if (id.includes('ctrl') || text.includes('控制室') || text.includes('应急门')) {
+  if (id.includes('ctrl') || text.includes('控制室') || text.includes('应急门') || text.includes('CENTRAL CONTROL') || text.includes('BLAST DOOR')) {
     return { code: 'HELIOS-07 // CENTRAL CONTROL', icon: 'control' };
   }
-  if (id.includes('cable') || text.includes('缆车')) {
+  if (id.includes('cable') || text.includes('缆车') || text.includes('CABLE CAR')) {
     return { code: 'HELIOS-07 // CREST GONDOLA', icon: 'cablecar' };
   }
-  if (id.includes('low_pipe') || text.includes('低顶')) {
+  if (id.includes('low_pipe') || text.includes('低顶') || text.includes('LOW CLEARANCE')) {
     return { code: 'CLEARANCE 1.42M // CAUTION', icon: 'warn' };
   }
   return { code: 'HELIOS HYDRO // SECTOR 07', icon: null };
+}
+
+function estimateVisualTextUnits(str) {
+  let units = 0;
+  for (const ch of String(str || '')) {
+    units += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 0.96 : 0.60;
+  }
+  return _max(1.5, units);
+}
+
+function fitSignFontSize(ctx, text, initialPx, availW, weight, minPx = 12) {
+  let size = _max(minPx, Math.round(initialPx));
+  const fam = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.font = `${weight} ${size}px ${fam}`;
+  if (typeof ctx.measureText === 'function') {
+    const measured = ctx.measureText(text)?.width || 0;
+    if (measured > availW && measured > 0) {
+      size = _max(minPx, Math.floor(size * (availW / measured) * 0.96));
+      ctx.font = `${weight} ${size}px ${fam}`;
+    }
+  }
+  return size;
 }
 
 // High-DPI artisanal industrial signage renderer with technical serial headers, pictograms, glass sheen, and corner rivets.
@@ -3387,12 +3410,16 @@ export function drawIndustrialSignToCanvas(canvas, signDef) {
 
   // Pictogram emblem on wide signs (left side) or subtle watermark above single giant A/B letter
   let textCenterX = w * 0.5;
+  let availW = w * 0.84;
   if (!isSingleBigChar && meta.icon && w / h > 1.7) {
-    const iconSize = Math.round(h * 0.36);
-    const iconX = innerPad + iconSize * 0.95;
+    const iconSize = Math.round(h * 0.34);
+    const iconX = innerPad + Math.round(iconSize * 0.78);
     const iconY = innerPad + headerH + (h - innerPad * 2 - headerH) * 0.5;
     drawSignPictogram(ctx, meta.icon, iconX, iconY, iconSize, border || fg || '#ffd24c');
-    textCenterX = w * 0.54;
+    const textLeft = iconX + Math.round(iconSize * 0.56) + 16;
+    const textRight = w - innerPad - 18;
+    availW = _max(120, textRight - textLeft);
+    textCenterX = (textLeft + textRight) * 0.5;
   } else if (isSingleBigChar && meta.icon) {
     drawSignPictogram(ctx, meta.icon, w - innerPad - 46, innerPad + headerH + 46, 46, border || fg);
   }
@@ -3408,18 +3435,17 @@ export function drawIndustrialSignToCanvas(canvas, signDef) {
   const softenedFg = (fg || '#ffffff').toLowerCase() === '#ffffff' ? '#e4edf5' : (fg || '#e4edf5');
   ctx.fillStyle = softenedFg;
 
-  const availW = !isSingleBigChar && meta.icon && w / h > 1.7 ? w * 0.72 : w * 0.84;
-  const mainSize = isSingleBigChar
+  const estMainSize = isSingleBigChar
     ? Math.round(bodyH * 0.62)
-    : _min(Math.round(bodyH * 0.46), Math.round(availW / _max(3, text.length * 0.92)));
-  ctx.font = `900 ${mainSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+    : _min(Math.round(bodyH * 0.46), Math.round(availW / _max(3, estimateVisualTextUnits(text))));
+  fitSignFontSize(ctx, text, estMainSize, availW, 900, 16);
   ctx.fillText(text, textCenterX, subtext ? bodyTop + bodyH * 0.41 : bodyTop + bodyH * 0.52);
 
   if (subtext) {
     ctx.shadowBlur = 2;
     ctx.shadowOffsetY = 1.5;
-    const subSize = _min(Math.round(bodyH * 0.22), Math.round(availW / _max(6, subtext.length * 0.74)));
-    ctx.font = `600 ${subSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const estSubSize = _min(Math.round(bodyH * 0.22), Math.round(availW / _max(6, estimateVisualTextUnits(subtext) * 0.92)));
+    fitSignFontSize(ctx, subtext, estSubSize, availW, 600, 12);
     ctx.fillStyle = 'rgba(210, 226, 240, 0.88)';
     ctx.fillText(subtext, textCenterX, bodyTop + bodyH * 0.79);
   }
@@ -4419,7 +4445,8 @@ export function createMimicBusBoardDisplay() {
     const aOn = st ? Boolean(st.busAEnergized) : true;
     const bOn = st ? Boolean(st.busBEnergized) : true;
     const open = st ? st.doorInterlock === 'OPEN' : false;
-    const key = `${aOn}_${bOn}_${open}`;
+    const lang = getLang();
+    const key = `${aOn}_${bOn}_${open}_${lang}`;
     if (key === lastKey) return;
     lastKey = key;
 
@@ -4448,7 +4475,7 @@ export function createMimicBusBoardDisplay() {
     ctx.textBaseline = 'middle';
     ctx.font = `700 15px ${_MF}`;
     ctx.textAlign = 'left'; ctx.fillStyle = '#d8e4f0';
-    ctx.fillText('HELIOS-07 // 110kV MIMIC BUS · 主接线模拟屏', 22, 23);
+    ctx.fillText(lang === 'en' ? 'HELIOS-07 // 110kV MIMIC BUS · MAIN GRID' : 'HELIOS-07 // 110kV MIMIC BUS · 主接线模拟屏', 22, 23);
     ctx.textAlign = 'right'; ctx.fillStyle = open ? '#4be296' : '#eab547';
     ctx.fillText(open ? 'INTERLOCK: OPEN' : 'INTERLOCK: LOCKED', w - 22, 23);
 

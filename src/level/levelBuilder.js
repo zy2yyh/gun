@@ -19,6 +19,12 @@ import {
   drawIndustrialSignToCanvas,
 } from '../render/proceduralTextures.js';
 import {
+  getLang,
+  getLocalizedSignContent,
+  getDynamicBreakerSignStyle,
+  getDynamicDoorSignStyle,
+} from '../i18n/i18n.js';
+import {
   createWetWaterSurface,
   createDamWaterfallSheets,
   createLightConeMesh,
@@ -550,7 +556,7 @@ function createSignMesh(signDef, sharedBackingMat, sharedMountMat, signTextureCa
     canvas.width = Math.max(256, canvas.width);
     canvas.height = Math.max(192, canvas.height);
 
-    drawIndustrialSignToCanvas(canvas, signDef);
+    drawIndustrialSignToCanvas(canvas, getLocalizedSignContent(signDef));
 
     tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -646,6 +652,7 @@ function createSignMesh(signDef, sharedBackingMat, sharedMountMat, signTextureCa
   return {
     mesh: group,
     faceMesh: face,
+    signDef,
     canvas,
     texture: tex,
     material: mat,
@@ -945,6 +952,9 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
     },
     alarmLights: [],
     dynamicSigns: {},
+    localizedSignTargets: [],
+    refreshStorySignLanguage: null,
+    _lastSignLang: getLang(),
     powerZoneSignMats: {
       zoneA: [],
       zoneB: [],
@@ -1671,6 +1681,7 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
 
   // Environmental storytelling props (destructible enamel coffee mug, scattered blueprints, overturned chair, duty roster, weathered red toolboxes, wall stencils!)
   const storyProps = createEnvironmentalStoryProps(rectShadowMat, metalTex);
+  handles.refreshStorySignLanguage = storyProps.refreshStorySignLanguage || null;
   const storyPropsGroup = storyProps.group;
   root.add(storyPropsGroup);
   const noteB = storyPropsGroup.getObjectByName('breaker_b_sticky_note');
@@ -1863,11 +1874,15 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
     'sign_corridor_b',
     'sign_low_pipe',
   ]);
+  const seenSignTextures = new Set();
   for (const signDef of levelData.signs) {
     const signObj = createSignMesh(signDef, sharedSignBackingMat, sharedSignMountMat, signTextureCache);
     root.add(signObj.mesh);
     if (signDef.dynamic) {
       handles.dynamicSigns[signDef.dynamic] = signObj;
+    } else if (signObj.texture && !seenSignTextures.has(signObj.texture)) {
+      seenSignTextures.add(signObj.texture);
+      handles.localizedSignTargets.push(signObj);
     }
     if (SMALL_SIGN_IDS.has(signDef.id)) {
       smallSignsReflectionHide.push(signObj.faceMesh);
@@ -2297,7 +2312,49 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
   return handles;
 }
 
+export function syncLevelSignLanguage(handles, mission = null, langOverride = null) {
+  if (!handles) return false;
+  const lang = langOverride || getLang();
+  if (handles._lastSignLang === lang) return false;
+  handles._lastSignLang = lang;
+
+  // 1. Redraw every unique static mounted 3D lightbox sign canvas in-place (+0 DCs, +0 TRIS!)
+  for (let i = 0; i < (handles.localizedSignTargets?.length || 0); i += 1) {
+    const target = handles.localizedSignTargets[i];
+    if (target?.signDef && target.updateText) {
+      target.updateText(getLocalizedSignContent(target.signDef, lang));
+    }
+  }
+
+  // 2. Redraw Control Room duty whiteboard, Switchgear A/B sticky notes & 3 wall stencils in-place
+  if (typeof handles.refreshStorySignLanguage === 'function') {
+    handles.refreshStorySignLanguage(lang);
+  }
+
+  // 3. Immediately refresh dynamic switchgear & blast-door status signs for instant menu/pause switching
+  for (const key of ['A', 'B']) {
+    const signObj = handles.dynamicSigns?.[key === 'A' ? 'breakerA' : 'breakerB'];
+    if (signObj) {
+      const isCut = Boolean(mission?.breakers?.[key]);
+      signObj._lastCut = `${isCut}_${lang}`;
+      signObj.updateText(getDynamicBreakerSignStyle(key, isCut, lang));
+    }
+  }
+  const doorSign = handles.dynamicSigns?.doorStatus;
+  if (doorSign) {
+    const cutA = Boolean(mission?.breakers?.A);
+    const cutB = Boolean(mission?.breakers?.B);
+    const doorOpen = Boolean(mission?.doorOpen);
+    const missing = mission ? mission.getMissingBreakers() : ['A', 'B'];
+    doorSign._lastKey = `${cutA}_${cutB}_${lang}`;
+    doorSign.updateText(getDynamicDoorSignStyle(doorOpen, missing, lang));
+  }
+  return true;
+}
+
 export function syncLevelVisuals(handles, mission, timeSeconds, departureProgress = 0, focusPos = null, dt = 0.016, frozen = false) {
+  syncLevelSignLanguage(handles, mission);
+  const curLang = getLang();
   const stormWind = getWindGust(timeSeconds);
   if (handles.damWindsock?.updateWindsock) {
     handles.damWindsock.updateWindsock(timeSeconds, stormWind.strength, Boolean(frozen));
@@ -2371,19 +2428,10 @@ export function syncLevelVisuals(handles, mission, timeSeconds, departureProgres
 
     const signKey = key === 'A' ? 'breakerA' : 'breakerB';
     const signObj = handles.dynamicSigns[signKey];
-    if (signObj && signObj._lastCut !== isCut) {
-      signObj._lastCut = isCut;
-      signObj.updateText(
-        isCut
-          ? { text: `${key} 区供电已切断`, subtext: '应急照明维持中', bg: '#10291c', fg: '#78f5b2', border: '#3dd68c' }
-          : {
-              text: `${key} 区供电开关柜`,
-              subtext: '长按 E 1.5秒 断电',
-              bg: key === 'A' ? '#1c2530' : '#182730',
-              fg: key === 'A' ? '#ffd24c' : '#6be6ff',
-              border: key === 'A' ? '#f2b705' : '#38c8e8',
-            }
-      );
+    const cutLangKey = `${isCut}_${curLang}`;
+    if (signObj && signObj._lastCut !== cutLangKey) {
+      signObj._lastCut = cutLangKey;
+      signObj.updateText(getDynamicBreakerSignStyle(key, isCut, curLang));
     }
     const zoneKey = key === 'A' ? 'zoneA' : 'zoneB';
     for (const mat of handles.powerZoneSignMats[zoneKey]) {
@@ -2505,27 +2553,10 @@ export function syncLevelVisuals(handles, mission, timeSeconds, departureProgres
   }
   const doorSign = handles.dynamicSigns.doorStatus;
   if (doorSign) {
-    const statusKey = `${mission.breakers.A}_${mission.breakers.B}`;
+    const statusKey = `${mission.breakers.A}_${mission.breakers.B}_${curLang}`;
     if (doorSign._lastKey !== statusKey) {
       doorSign._lastKey = statusKey;
-      if (mission.doorOpen) {
-        doorSign.updateText({
-          text: '应急门已开启',
-          subtext: '进入取得橙色记录器',
-          bg: '#102b1c',
-          fg: '#7cf5b5',
-          border: '#3dd68c',
-        });
-      } else {
-        const missing = mission.getMissingBreakers().join('、');
-        doorSign.updateText({
-          text: '应急门已锁定',
-          subtext: `缺少 ${missing} 区断电`,
-          bg: '#2c1215',
-          fg: '#ff9494',
-          border: '#ff5252',
-        });
-      }
+      doorSign.updateText(getDynamicDoorSignStyle(mission.doorOpen, mission.getMissingBreakers(), curLang));
     }
   }
 

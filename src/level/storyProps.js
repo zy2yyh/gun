@@ -16,6 +16,7 @@ import {
   STRIP_CHART_LABEL_TEXT,
 } from '../render/proceduralTextures.js';
 import { createContactShadowMesh, batchStaticLevelMeshes } from './staticBatcher.js';
+import { getLang, getStoryBoardContent } from '../i18n/i18n.js';
 
 const _m = (g, mt) => new THREE.Mesh(g, mt);
 const _g = () => new THREE.Group();
@@ -111,22 +112,38 @@ export const DAM_CREST_STENCIL_BOUNDS = {
   maxY: 12.91,
 };
 
-function makeCanvasTex(w, h, drawFn) {
+function makeRedrawableCanvasTex(w, h, drawFn) {
   if (typeof document === 'undefined' || !document.createElement) {
     const tex = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h, THREE.RGBAFormat);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
-    return tex;
+    return { tex, redraw() {} };
   }
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
-  drawFn(ctx, w, h);
+  const runDraw = (arg) => {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, w, h);
+    drawFn(ctx, w, h, arg);
+  };
+  runDraw();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  return tex;
+  return {
+    tex,
+    redraw(arg) {
+      runDraw(arg);
+      tex.needsUpdate = true;
+    },
+  };
+}
+
+function makeCanvasTex(w, h, drawFn) {
+  return makeRedrawableCanvasTex(w, h, drawFn).tex;
 }
 
 // R15 PILLAR 2A: 1986 SIMPLEX/EDWARDS FACP, STANLEY THERMOS & 3-RING O&M BINDERS
@@ -1375,7 +1392,9 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
 
   // Iter 5 & R09 Fix: Low-Gloss Porcelain-on-Steel Magnetic Duty Roster Whiteboard (zero white bloom halo!),
   // mitered satin-anodized extruded aluminum frame, full-length bottom marker tray, markers, felt eraser & 3 magnetic pins!
-  const rosterTex = makeCanvasTex(512, 340, (ctx, w, h) => {
+  const localizedRefreshers = [];
+  const rosterCanvasObj = makeRedrawableCanvasTex(512, 340, (ctx, w, h, langArg) => {
+    const sb = getStoryBoardContent(langArg);
     ctx.fillStyle = DUTY_ROSTER_BOARD_MATERIAL_SPEC.baseHex;
     ctx.fillRect(0, 0, w, h);
     // Subtle porcelain-on-steel edge shading & dry-erase ghosting patina (eliminates uniform flat white glare!)
@@ -1392,7 +1411,7 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
     ctx.fillRect(0, 0, w, 52);
     ctx.fillStyle = '#d8a642';
     ctx.font = '800 22px ui-monospace, monospace';
-    ctx.fillText('HELIOS-07 // 值班巡检记录表', 22, 34);
+    ctx.fillText(sb.rosterHeader, 22, 34);
 
     ctx.strokeStyle = '#96a1ac';
     ctx.lineWidth = 1.5;
@@ -1400,16 +1419,20 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
       ctx.beginPath(); ctx.moveTo(16, y); ctx.lineTo(w - 16, y); ctx.stroke();
     }
     ctx.fillStyle = '#1f2832';
-    ctx.font = '600 17px ui-monospace, monospace';
-    ctx.fillText('00:00  A区110kV变压器   正常    李工', 22, 82);
-    ctx.fillText('00:45  B区排水泵机组    正常    周工', 22, 122);
-    ctx.fillText('01:25  A区3#断路器      接触异常 待修', 22, 162);
-    ctx.fillText('01:40  北侧坝顶缆车     最后巡检 正常', 22, 202);
+    ctx.font = '600 16px ui-monospace, monospace';
+    const normalYs = [82, 122, 162, 202];
+    for (let i = 0; i < sb.rosterNormal.length; i += 1) {
+      ctx.fillText(sb.rosterNormal[i], 20, normalYs[i]);
+    }
     ctx.fillStyle = '#9c241e';
-    ctx.font = '700 18px ui-monospace, monospace';
-    ctx.fillText('02:03  [!!] CAM-03 失联 — 武装闯入', 22, 248);
-    ctx.fillText('02:17  应急封锁已启动 — 撤离中止', 22, 290);
+    ctx.font = '700 17px ui-monospace, monospace';
+    const alertYs = [248, 290];
+    for (let i = 0; i < sb.rosterAlert.length; i += 1) {
+      ctx.fillText(sb.rosterAlert[i], 20, alertYs[i]);
+    }
   });
+  const rosterTex = rosterCanvasObj.tex;
+  localizedRefreshers.push((lang) => rosterCanvasObj.redraw(lang));
   const rosterFaceMat = _sm({
     color: DUTY_ROSTER_BOARD_MATERIAL_SPEC.color,
     map: rosterTex,
@@ -1490,8 +1513,9 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
   // =========================================================================
   // 2. DISTINCT HANDWRITTEN MAINTENANCE NOTICES CLEANLY MOUNTED ON CABINETS A & B
   // =========================================================================
-  const makeNotice = (title, l1, l2, warn, sig) =>
-    makeCanvasTex(256, 288, (ctx, w, h) => {
+  const makeNotice = (getLines) => {
+    const obj = makeRedrawableCanvasTex(256, 288, (ctx, w, h, langArg) => {
+      const [title, l1, l2, warn, sig] = getLines(langArg);
       ctx.fillStyle = '#e5d8a8';
       ctx.fillRect(0, 0, w, h);
       ctx.strokeStyle = 'rgba(70,58,36,0.22)';
@@ -1500,25 +1524,30 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
       ctx.fillStyle = '#c4962c';
       ctx.fillRect(w * 0.34, 0, w * 0.32, 18);
       ctx.fillStyle = '#1f2328';
-      ctx.font = '700 22px sans-serif';
-      ctx.fillText(title, 76, 56);
-      ctx.font = '600 18px sans-serif';
-      ctx.fillText(l1, 22, 104);
-      ctx.fillText(l2, 22, 138);
+      ctx.textAlign = 'center';
+      ctx.font = '700 20px sans-serif';
+      ctx.fillText(title, w * 0.5, 56);
+      ctx.textAlign = 'left';
+      ctx.font = '600 16px sans-serif';
+      ctx.fillText(l1, 18, 104);
+      ctx.fillText(l2, 18, 138);
       ctx.fillStyle = '#b52822';
-      ctx.font = '700 19px sans-serif';
-      ctx.fillText(warn, 24, 190);
+      ctx.font = '700 17px sans-serif';
+      ctx.fillText(warn, 18, 190);
       ctx.fillStyle = '#333b44';
-      ctx.font = '600 16px monospace';
-      ctx.fillText(sig, 24, 248);
+      ctx.font = '600 15px monospace';
+      ctx.fillText(sig, 18, 248);
     });
+    localizedRefreshers.push((lang) => obj.redraw(lang));
+    return obj.tex;
+  };
 
   const noteMatA = _sm({
-    map: makeNotice('维修通知', 'A3 断路器受潮打火', '拉闸需长按 1.5s 锁扣', '严禁擅自合闸!!', '01:25 - 值班老周'),
+    map: makeNotice((lang) => getStoryBoardContent(lang).noteA),
     roughness: 0.85,
   });
   const noteMatB = _sm({
-    map: makeNotice('检修记录', 'B2 排水主泵轴封渗水', '紧急停机请拉下主闸', '严禁带载重启!!', '01:32 - 值班李工'),
+    map: makeNotice((lang) => getStoryBoardContent(lang).noteB),
     roughness: 0.85,
   });
   // R06 Rework: Seat yellow maintenance sticky notes 100% flush on the screen-left bezel margin of Switchgear A & B,
@@ -1598,11 +1627,13 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
   // =========================================================================
   // 5. FADED STENCILED WALL SLOGANS, SECTOR NUMBERS & PIPE FLOW LABELS
   // =========================================================================
-  function addWallStencil(x, y, z, rotY, w, h, line1, line2, accent = '#d8e0e8', targetParent = group) {
+  function addWallStencil(x, y, z, rotY, w, h, line1OrFn, line2, accent = '#d8e0e8', targetParent = group) {
     const aspect = w / Math.max(0.1, h);
     const texW = aspect > 3.0 ? 512 : 384;
     const texH = 160;
-    const tex = makeCanvasTex(texW, texH, (ctx, cw, ch) => {
+    const isDynamic = typeof line1OrFn === 'function';
+    const stencilObj = makeRedrawableCanvasTex(texW, texH, (ctx, cw, ch, langArg) => {
+      const [l1, l2] = isDynamic ? line1OrFn(langArg) : [line1OrFn, line2];
       ctx.clearRect(0, 0, cw, ch);
       ctx.fillStyle = 'rgba(18, 24, 32, 0.34)';
       ctx.fillRect(0, 0, cw, ch);
@@ -1613,19 +1644,31 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
       ctx.fillStyle = accent;
       ctx.globalAlpha = 0.92;
       ctx.font = `800 ${aspect > 3.0 ? 40 : 34}px ui-monospace, monospace`;
-      ctx.fillText(line1, 22, 68);
-      ctx.font = `700 ${aspect > 3.0 ? 24 : 22}px sans-serif`;
-      ctx.fillText(line2, 22, 118);
+      ctx.fillText(l1, 22, 68);
+      let subPx = aspect > 3.0 ? 22 : 20;
+      ctx.font = `700 ${subPx}px sans-serif`;
+      if (typeof ctx.measureText === 'function') {
+        const mw = ctx.measureText(l2)?.width || 0;
+        const maxW = cw - 44;
+        if (mw > maxW && mw > 0) {
+          subPx = Math.max(13, Math.floor(subPx * (maxW / mw) * 0.96));
+          ctx.font = `700 ${subPx}px sans-serif`;
+        }
+      }
+      ctx.fillText(l2, 22, 118);
       ctx.globalCompositeOperation = 'destination-out';
       ctx.globalAlpha = 0.22;
       for (let i = 0; i < 16; i += 1) {
         ctx.fillRect((i * 47) % cw, (i * 29) % ch, 16, 5);
       }
     });
+    if (isDynamic) {
+      localizedRefreshers.push((lang) => stencilObj.redraw(lang));
+    }
     const m = _m(
       _pl(w, h),
       _bm({
-        map: tex,
+        map: stencilObj.tex,
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
@@ -1658,13 +1701,13 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
     -Math.PI / 2,
     TUNNEL_WALL_STENCIL_BOUNDS.width,
     TUNNEL_WALL_STENCIL_BOUNDS.height,
-    'SEC-07 TUNNEL',
-    '严禁带电操作 · 检修通道',
+    (lang) => getStoryBoardContent(lang).stencilTunnel,
+    '',
     '#d8e2ec',
     tunnelDecalGroup
   );
-  addWallStencil(-49.2, 6.2, -9.2, 0, 3.6, 1.45, 'HELIOS-07 // A', '110kV 高压危险 · 检修记录 #042', '#eab547');
-  addWallStencil(49.2, 2.4, -9.2, 0, 3.6, 1.45, 'HELIOS-07 // B', 'H2O-04 排水主泵房 →', '#68d6f0');
+  addWallStencil(-49.2, 6.2, -9.2, 0, 3.6, 1.45, (lang) => getStoryBoardContent(lang).stencilZoneA, '', '#eab547');
+  addWallStencil(49.2, 2.4, -9.2, 0, 3.6, 1.45, (lang) => getStoryBoardContent(lang).stencilZoneB, '', '#68d6f0');
   // R05 Fix: Seated 100% cleanly on Pier -24 concrete face right of the relocated hydrological staff gauge (zero overlap!)
   addWallStencil(
     DAM_CREST_STENCIL_BOUNDS.x,
@@ -1679,5 +1722,16 @@ export function createEnvironmentalStoryProps(rectShadowMat, metalTex = null) {
   );
   addWallStencil(-21.0, 6.08, 8.15, Math.PI, 2.4, 0.72, 'COOL-B2 →', 'H2O MAINLINE // 8.4 BAR', '#8ecae6');
 
-  return { group, indoorCtrlGroup, mugEntries, dynamicRoots, rosterFaceMat };
+  let lastStoryLang = getLang();
+  const refreshStorySignLanguage = (langOverride = null) => {
+    const lang = langOverride || getLang();
+    if (lang === lastStoryLang) return false;
+    lastStoryLang = lang;
+    for (let i = 0; i < localizedRefreshers.length; i += 1) {
+      localizedRefreshers[i](lang);
+    }
+    return true;
+  };
+
+  return { group, indoorCtrlGroup, mugEntries, dynamicRoots, rosterFaceMat, refreshStorySignLanguage };
 }

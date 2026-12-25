@@ -481,3 +481,121 @@ export function translateZoneName(rawZoneName, langOverride = null) {
   if (lang !== 'en') return raw;
   return ZONE_EN_MAP[raw] || raw;
 }
+
+// =========================================================================
+// 3D Diegetic Industrial Signage & Environmental Storyboard Localization
+// =========================================================================
+export const SIGN_3D_EN_BY_ID = {
+  sign_tower_A_south: { text: 'A', subtext: 'SUBSTATION' },
+  sign_tower_A_east: { text: 'A', subtext: 'SUBSTATION' },
+  sign_tower_A_north: { text: 'A', subtext: 'SUBSTATION' },
+  sign_tower_A_west: { text: 'A', subtext: 'SUBSTATION' },
+  sign_tower_B_south: { text: 'B', subtext: 'PUMP HOUSE' },
+  sign_tower_B_west: { text: 'B', subtext: 'PUMP HOUSE' },
+  sign_tower_B_north: { text: 'B', subtext: 'PUMP HOUSE' },
+  sign_tower_B_east: { text: 'B', subtext: 'PUMP HOUSE' },
+  sign_dir_west: { text: '← ZONE A SUBSTATION', subtext: 'WEST TRESTLE · OPEN SIGHTLINES' },
+  sign_dir_east: { text: 'ZONE B PUMP HOUSE →', subtext: 'LOW DRAINAGE · DENSE COVER' },
+  sign_ctrl_roof: { text: 'CENTRAL CONTROL', subtext: 'HELIOS-07 · COMMAND BUNKER' },
+  sign_ctrl_door_status: { text: 'BLAST DOOR LOCKED', subtext: 'CUT ZONE A & B POWER' },
+  sign_breaker_A: { text: 'ZONE A SWITCHGEAR', subtext: 'HOLD E 1.5s TO CUT POWER' },
+  sign_breaker_B: { text: 'ZONE B SWITCHGEAR', subtext: 'HOLD E 1.5s TO CUT POWER' },
+  sign_corridor_a: { text: 'CORRIDOR → ZONE B', subtext: 'CROSS-MAINTENANCE' },
+  sign_corridor_b: { text: '← ZONE A CORRIDOR', subtext: 'CROSS-MAINTENANCE' },
+  sign_low_pipe: { text: 'LOW CLEARANCE 1.4M', subtext: 'PRESS C TO CROUCH' },
+  sign_west_stairs: { text: '↑ WEST STAIRWELL', subtext: 'TO DAM CREST CABLE CAR' },
+  sign_east_ramp: { text: '↑ EAST ACCESS RAMP', subtext: 'TO DAM CREST CABLE CAR' },
+  sign_cable_station: { text: 'CREST CABLE CAR', subtext: 'HELIOS-07 · EL. 1,472M' },
+};
+
+export function getLocalizedSignContent(signDef, langOverride = null) {
+  const lang = normalizeLang(langOverride) || currentLang;
+  if (lang === 'en' && signDef?.id && SIGN_3D_EN_BY_ID[signDef.id]) {
+    const en = SIGN_3D_EN_BY_ID[signDef.id];
+    return { ...signDef, text: en.text, subtext: en.subtext };
+  }
+  return { ...signDef };
+}
+
+export function getDynamicBreakerSignStyle(key, isCut, langOverride = null) {
+  const lang = normalizeLang(langOverride) || currentLang;
+  if (isCut) {
+    return lang === 'en'
+      ? { text: `ZONE ${key} POWER CUT`, subtext: 'EMERGENCY LIGHTING ACTIVE', bg: '#10291c', fg: '#78f5b2', border: '#3dd68c' }
+      : { text: `${key} 区供电已切断`, subtext: '应急照明维持中', bg: '#10291c', fg: '#78f5b2', border: '#3dd68c' };
+  }
+  return lang === 'en'
+    ? {
+        text: `ZONE ${key} SWITCHGEAR`,
+        subtext: 'HOLD E 1.5s TO CUT POWER',
+        bg: key === 'A' ? '#1c2530' : '#182730',
+        fg: key === 'A' ? '#ffd24c' : '#6be6ff',
+        border: key === 'A' ? '#f2b705' : '#38c8e8',
+      }
+    : {
+        text: `${key} 区供电开关柜`,
+        subtext: '长按 E 1.5秒 断电',
+        bg: key === 'A' ? '#1c2530' : '#182730',
+        fg: key === 'A' ? '#ffd24c' : '#6be6ff',
+        border: key === 'A' ? '#f2b705' : '#38c8e8',
+      };
+}
+
+export function getDynamicDoorSignStyle(doorOpen, missingBreakers = [], langOverride = null) {
+  const lang = normalizeLang(langOverride) || currentLang;
+  if (doorOpen) {
+    return lang === 'en'
+      ? { text: 'BLAST DOOR OPEN', subtext: 'ENTER & GRAB RECORDER', bg: '#102b1c', fg: '#7cf5b5', border: '#3dd68c' }
+      : { text: '应急门已开启', subtext: '进入取得橙色记录器', bg: '#102b1c', fg: '#7cf5b5', border: '#3dd68c' };
+  }
+  const joiner = lang === 'en' ? ' & ' : '、';
+  const missing = (missingBreakers || []).join(joiner);
+  return lang === 'en'
+    ? { text: 'BLAST DOOR LOCKED', subtext: `CUT ZONE ${missing} POWER`, bg: '#2c1215', fg: '#ff9494', border: '#ff5252' }
+    : { text: '应急门已锁定', subtext: `缺少 ${missing} 区断电`, bg: '#2c1215', fg: '#ff9494', border: '#ff5252' };
+}
+
+export const STORY_3D_BOARDS = {
+  zh: {
+    rosterHeader: 'HELIOS-07 // 值班巡检记录表',
+    rosterNormal: [
+      '00:00  A区110kV变压器   正常    李工',
+      '00:45  B区排水泵机组    正常    周工',
+      '01:25  A区3#断路器      接触异常 待修',
+      '01:40  北侧坝顶缆车     最后巡检 正常',
+    ],
+    rosterAlert: [
+      '02:03  [!!] CAM-03 失联 — 武装闯入',
+      '02:17  应急封锁已启动 — 撤离中止',
+    ],
+    noteA: ['维修通知', 'A3 断路器受潮打火', '拉闸需长按 1.5s 锁扣', '严禁擅自合闸!!', '01:25 - 值班老周'],
+    noteB: ['检修记录', 'B2 排水主泵轴封渗水', '紧急停机请拉下主闸', '严禁带载重启!!', '01:32 - 值班李工'],
+    stencilTunnel: ['SEC-07 TUNNEL', '严禁带电操作 · 检修通道'],
+    stencilZoneA: ['HELIOS-07 // A', '110kV 高压危险 · 检修记录 #042'],
+    stencilZoneB: ['HELIOS-07 // B', 'H2O-04 排水主泵房 →'],
+  },
+  en: {
+    rosterHeader: 'HELIOS-07 // SHIFT PATROL LOG',
+    rosterNormal: [
+      '00:00  ZONE-A 110kV XFMR   OK   ENG. LI',
+      '00:45  ZONE-B DRAIN PUMPS  OK   ENG. ZHOU',
+      '01:25  A-3 BREAKER ARCING  MAINT REQ',
+      '01:40  DAM CREST GONDOLA   LAST CHK OK',
+    ],
+    rosterAlert: [
+      '02:03  [!!] CAM-03 LOST — ARMED BREACH',
+      '02:17  LOCKDOWN ACTIVE — EVAC ABORTED',
+    ],
+    noteA: ['MAINT NOTICE', 'A3 breaker damp arc', 'Hold latch 1.5s to trip', 'DO NOT RE-ENERGIZE!!', '01:25 - Tech Zhou'],
+    noteB: ['SERVICE LOG', 'B2 pump seal seepage', 'Pull main trip to stop', 'NO LOAD RESTART!!', '01:32 - Tech Li'],
+    stencilTunnel: ['SEC-07 TUNNEL', 'NO LIVE WORK · SERVICE TUNNEL'],
+    stencilZoneA: ['HELIOS-07 // A', '110kV HIGH VOLTAGE · LOG #042'],
+    stencilZoneB: ['HELIOS-07 // B', 'H2O-04 MAIN DRAIN PUMPS →'],
+  },
+};
+
+export function getStoryBoardContent(langOverride = null) {
+  const lang = normalizeLang(langOverride) || currentLang;
+  return STORY_3D_BOARDS[lang] || STORY_3D_BOARDS.zh;
+}
+

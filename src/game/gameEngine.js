@@ -1,7 +1,7 @@
 // Main GameEngine orchestrating simulation, rendering, input, mission, combat, audio, and UI.
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
-import { t, translateZoneName } from '../i18n/i18n.js';
+import { t, translateZoneName, onLangChange } from '../i18n/i18n.js';
 import { FixedTimestepLoop } from '../core/loop.js';
 import { InputManager } from '../core/input.js';
 import { CollisionWorld } from '../physics/collision.js';
@@ -14,6 +14,7 @@ import {
 import {
   buildLevelScene,
   syncLevelVisuals,
+  syncLevelSignLanguage,
   damageDestructibleProp,
   resetDestructibleProps,
   getControlRoomWindowStatus,
@@ -114,6 +115,9 @@ export class GameEngine {
     this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
     this.weapon = new WeaponSystem(GAME_CONFIG.weapon);
     this.mission = new MissionSystem(GAME_CONFIG.mission);
+    this._unsubSignLang = onLangChange((lang) => {
+      syncLevelSignLanguage(this.levelHandles, this.mission, lang);
+    });
 
     // 4. Enemies (array-driven for seamless M2 scaling)
     this.enemies = [];
