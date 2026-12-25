@@ -2105,6 +2105,11 @@ html, body {
 .hud-reload-prompt.sev-empty,.hud-reload-prompt.sev-depleted{border-left-color:#D94B45;border-color:rgba(217,75,69,.42);color:#D94B45}
 .cert-footer-seal{margin-top:12px;text-align:center;font-family:var(--mono);font-size:11px;color:#84919E;opacity:.65;letter-spacing:.08em;font-variant-numeric:tabular-nums}
 .menu-bottombar .cert-footer-seal{margin-top:0;text-align:right}
+.lang-toggle{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;background:rgba(16,21,27,.72);border:1px solid rgba(132,145,158,.28);pointer-events:auto}
+.lang-btn{background:none;border:none;padding:2px 4px;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.08em;color:#84919E;cursor:pointer;transition:color .15s ease}
+.lang-btn:hover{color:#E6E9EC}
+.lang-btn.active{color:#EAB547}
+.lang-sep{color:rgba(132,145,158,.45);font-size:10px;user-select:none}
 
 .webgl-error-box {
   line-height: 1.7;

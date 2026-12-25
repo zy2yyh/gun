@@ -1,6 +1,7 @@
 // Pure headless Mission State Machine - completely decoupled from rendering and DOM.
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
+import { t } from '../i18n/i18n.js';
 
 export const MISSION_OUTCOME = {
   ONGOING: 'ongoing',
@@ -49,32 +50,33 @@ export class MissionSystem {
   }
 
   getDoorStatusText() {
-    if (this.doorOpen) return '中央控制室应急门已开启';
+    if (this.doorOpen) return t('mission.doorOpen');
     const missing = this.getMissingBreakers();
-    return `应急门已锁定：缺少 ${missing.join('、')} 区断电`;
+    return t('mission.doorLocked', { missing: missing.join(t('mission.missingJoiner')) });
   }
 
   getObjectiveText() {
     if (this.outcome === MISSION_OUTCOME.VICTORY) {
-      return '撤离成功';
+      return t('mission.victory');
     }
     if (this.outcome === MISSION_OUTCOME.DEFEAT) {
-      return '任务失败';
+      return t('mission.defeat');
     }
     const cut = this.getPowerCutCount();
     if (cut < 2) {
-      return `切断两路供电 ${cut}/2`;
+      return t('mission.cutPower', { cut });
     }
     if (!this.recorderTaken) {
-      return '进入中央控制室取得橙色记录器';
+      return t('mission.enterCtrl');
     }
     if (!this.winchStarted) {
-      return '前往坝顶缆车站';
+      return t('mission.goDam');
     }
     const sec = Math.min(this.config.extractionDuration, this.extractionProgress).toFixed(1);
+    const dur = this.config.extractionDuration.toFixed(1);
     return this.inExtractionZone
-      ? `留在缆车内撤离 (${sec} / ${this.config.extractionDuration.toFixed(1)} 秒)`
-      : `返回缆车车厢继续撤离 (${sec} / ${this.config.extractionDuration.toFixed(1)} 秒)`;
+      ? t('mission.extractHold', { sec, dur })
+      : t('mission.extractReturn', { sec, dur });
   }
 
   getActiveObjectiveIds() {

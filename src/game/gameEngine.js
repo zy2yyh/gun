@@ -1,6 +1,7 @@
 // Main GameEngine orchestrating simulation, rendering, input, mission, combat, audio, and UI.
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
+import { t, translateZoneName } from '../i18n/i18n.js';
 import { FixedTimestepLoop } from '../core/loop.js';
 import { InputManager } from '../core/input.js';
 import { CollisionWorld } from '../physics/collision.js';
@@ -341,7 +342,7 @@ export class GameEngine {
     this.hud.showScreen('playing');
     this.loop.setPaused(false);
     this.input.requestPointerLock();
-    this.hud.showToast('潜入开始：切断 A、B 两路供电', 2.4);
+    this.hud.showToast(t('toast.start'), 2.4);
   }
 
   restart() {
@@ -470,7 +471,7 @@ export class GameEngine {
     // 2. Player movement & capsule collision
     const playerEvents = this.player.update(dt, inputState, this.collisionWorld, this.settings);
     if (playerEvents.standBlocked) {
-      this.hud.showToast('上方低顶空间不足，无法站起', 1.4);
+      this.hud.showToast(t('toast.lowCeiling'), 1.4);
     }
     if (playerEvents.footstep || playerEvents.landedHard) {
       const footSurf = this._detectPlayerFootSurface();
@@ -774,7 +775,7 @@ export class GameEngine {
         0.55
       );
       if (dmgRes.killed) {
-        this.hud.showToast(isHead ? '精准爆头 · 击倒守卫' : '已击倒守卫', 1.4);
+        this.hud.showToast(isHead ? t('toast.killHead') : t('toast.killBody'), 1.4);
       }
     } else if (wallHit) {
       handleWorldBulletHit(wallHit);
@@ -832,8 +833,8 @@ export class GameEngine {
     if (activeBreakerKey && !this.mission.breakers[activeBreakerKey]) {
       hint = {
         text: inputState.interactHeld
-          ? `正在切断 ${activeBreakerKey} 区供电...`
-          : `[按住 E 1.5秒] 切断 ${activeBreakerKey} 区供电`,
+          ? t('interact.cuttingPower', { zone: activeBreakerKey })
+          : t('interact.holdCutPower', { zone: activeBreakerKey }),
         progress: holdRes.progress,
         locked: false,
       };
@@ -844,7 +845,7 @@ export class GameEngine {
       const recReach = this._checkInteractableReach(items.recorder);
       if (recReach.inRange && recReach.aimed && recReach.unobstructed) {
         if (this.mission.doorOpen) {
-          hint = { text: '[按 E] 取得橙色记录器', progress: 0, locked: false };
+          hint = { text: t('interact.takeRecorder'), progress: 0, locked: false };
           if (inputState.interactPressed) {
             this.mission.tryTakeRecorder(recReach);
           }
@@ -859,12 +860,12 @@ export class GameEngine {
       const winchReach = this._checkInteractableReach(items.winch);
       if (winchReach.inRange && winchReach.aimed && winchReach.unobstructed) {
         if (this.mission.recorderTaken) {
-          hint = { text: '[按 E] 启动缆车绞盘撤离', progress: 0, locked: false };
+          hint = { text: t('interact.startWinch'), progress: 0, locked: false };
           if (inputState.interactPressed) {
             this.mission.tryStartWinch(winchReach);
           }
         } else {
-          hint = { text: '需先取得中央控制室的橙色记录器', progress: 0, locked: true };
+          hint = { text: t('interact.needRecorder'), progress: 0, locked: true };
         }
       }
     }
@@ -884,27 +885,27 @@ export class GameEngine {
   _handleMissionEvent(ev) {
     if (ev.type === 'breaker_cut') {
       this.audio.playBreakerSwitch(ev.breaker);
-      this.hud.showToast(`${ev.breaker} 区供电已切断（${ev.count}/2）`, 2.2);
+      this.hud.showToast(t('toast.powerCut', { zone: ev.breaker, count: ev.count }), 2.2);
     } else if (ev.type === 'door_opened') {
       this.collisionWorld.setColliderActive('control_door', false);
       this.audio.playDoorUnlock(computePaAlarmGain(this.levelHandles?.paHornMap));
-      this.hud.showToast('两路供电已切断，中央控制室应急门已开启！', 2.8);
+      this.hud.showToast(t('toast.doorOpened'), 2.8);
     } else if (ev.type === 'recorder_taken') {
       this.audio.playRecorderPickup();
-      this.hud.showToast('取得橙色记录器！警报触发，前往坝顶缆车站', 3.0);
+      this.hud.showToast(t('toast.recorderTaken'), 3.0);
     } else if (ev.type === 'alarm_triggered') {
       for (const entry of this.enemies) {
         entry.agent.notifyAlarm();
       }
     } else if (ev.type === 'winch_started') {
       this.audio.playWinchStart();
-      this.hud.showToast('缆车绞盘已启动！留在车厢内等待 8 秒', 2.6);
+      this.hud.showToast(t('toast.winchStarted'), 2.6);
     } else if (ev.type === 'mission_victory') {
       this.phase = 'departure';
       this.departureTimer = 0;
       this.input.clearAll();
       this.audio.playVictory();
-      this.hud.showToast('撤离完成！缆车正在驶离坝顶...', 3.0);
+      this.hud.showToast(t('toast.extractComplete'), 3.0);
     } else if (ev.type === 'mission_defeat') {
       this.audio.playDefeat();
       this._finishToResult(false);
@@ -946,12 +947,12 @@ export class GameEngine {
       );
       const shortLabel =
         id === 'breaker_A'
-          ? '切断 A'
+          ? t('marker.cutA')
           : id === 'breaker_B'
-            ? '切断 B'
+            ? t('marker.cutB')
             : id === 'recorder'
-              ? '记录器'
-              : '缆车撤离';
+              ? t('marker.recorder')
+              : t('marker.extract');
       const bearingDeg = ((Math.atan2(targetPos.x - eye.x, -(targetPos.z - eye.z)) * 180) / Math.PI + 360) % 360;
       const ignoreIds = item.colliderId ? new Set([item.colliderId]) : null;
       const occluded = !this.collisionWorld.hasLineOfSight(eye, targetPos, 'sight', ignoreIds);
@@ -1073,7 +1074,7 @@ export class GameEngine {
         mission: this.mission,
         player: this.player,
         weapon: this.weapon,
-        zoneName: getZoneNameAt(this.player.position, this.levelData.zones),
+        zoneName: translateZoneName(getZoneNameAt(this.player.position, this.levelData.zones)),
         fps: this.loop.fps,
         interactHint: this.currentInteractHint,
         objectiveMarkers: this._buildObjectiveMarkers(),

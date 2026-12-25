@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/gameConfig.js';
+import { t } from '../i18n/i18n.js';
 import {
   createNightEnvironmentMap,
   createBulletHoleTexture,
@@ -37,7 +38,7 @@ export class GameRenderer {
     const testCanvas = document.createElement('canvas');
     const gl2 = testCanvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
     if (!gl2) {
-      throw new WebGL2UnavailableError('当前浏览器或显卡环境不支持 WebGL 2，无法启动 gun。请启用硬件加速或使用最新版桌面 Chrome。');
+      throw new WebGL2UnavailableError(t('err.webglMissing'));
     }
 
     this.renderer = new THREE.WebGLRenderer({

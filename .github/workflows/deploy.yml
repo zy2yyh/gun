@@ -33,7 +33,7 @@ jobs:
       - name: Build single-file standalone HTML
         run: npm run build
 
-      - name: Run full automated test suite (173 tests)
+      - name: Run full automated test suite
         run: npm test
 
       - name: Prepare GitHub Pages site artifact

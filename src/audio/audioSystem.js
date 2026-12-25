@@ -12,6 +12,7 @@ import { getWindGust, computeTrofferBallastState } from '../level/livingWorld.js
 import { computeStormLightning } from '../render/weatherFx.js';
 import { computePaAlarmGain, FLOODLIGHT_MAST_PLACEMENTS, SPILLWAY_HPU_SPEC, SUBSTATION_BUSBAR_PORTAL_SPEC, STOPLOG_BEAM_STACK_SPEC, SPILLWAY_PIER_ARMOR_SPEC, NEMA_RELAY_CABINET_SPEC, CURB_CATCH_BASIN_SPECS, ALARM_PRINTER_SPEC, PUMP_MONORAIL_HOIST_SPEC, DAM_FLOOD_SIREN_MAST_SPEC, TUNNEL_BLAST_VENT_SPECS, PLAZA_SECURITY_GATE_SPEC, YARD_HYDRANT_SPECS, SPILLWAY_RADAR_BOOM_SPEC, SUBSTATION_CT_CVT_SPEC, CTRL_KEY_TIMECLOCK_SPECS, PUMP_DUPLEX_STRAINER_SPEC, CABLECAR_BOARDING_SAFETY_SPEC, CTRL_GRID_SCOREBOARD_SPEC, DAM_SAFETY_CHAIN_SPEC, TRANSFORMER_DELUGE_RING_SPEC, PUMP_AIR_RECEIVER_SPEC, CTRL_ALARM_BELL_SPEC, DAM_DAVIT_CRANE_SPEC, DAM_WINDSOCK_MAST_SPEC, TUNNEL_EXPANSION_JOINT_SPEC, HOT_STICK_RACK_SPEC, PUMP_TRIPOD_WORKLIGHT_SPEC, CTRL_CORNERSTONE_PLAQUE_SPEC, PUMP_OILY_WASTE_CAN_SPEC, SUBSTATION_GROUND_PIT_SPEC, CTRL_DISPATCH_PHONE_SPEC, CTRL_FDC_SIAMESE_SPEC, PLAZA_AFRAME_SIGN_SPEC, ZONE_A_OIL_WEIR_SPEC, CTRL_KNOX_BOX_SPEC, DAM_SPILLWAY_RAIL_TAG_SPEC, SUBSTATION_LIGHTNING_FINIAL_SPEC, CTRL_PANALARM_POD_SPEC, ZONE_B_PUMP_SAMPLER_STENCIL_SPEC, CTRL_BLUEPRINT_ROSTER_SPEC, PLAZA_STORM_MANHOLE_SPEC, CABLE_CAR_INTERIOR_SAFETY_SPEC, TUNNEL_BULKHEAD_SEEPAGE_SPEC, ZONE_A_CABLE_MARKER_SPEC } from '../level/levelProps.js';
 import { CONTROL_ROOM_STRIP_CHART_SPECS } from '../level/storyProps.js';
+import { t } from '../i18n/i18n.js';
 
 export { computePaAlarmGain };
 
@@ -2216,7 +2217,7 @@ export class AudioSystem {
     const rev = computeConcreteGunshotReverbProfile(zoneTag || (isIndoors ? 'control' : 'plaza'), Boolean(isIndoors));
     this._lastGunshotReverb = rev;
     if (isEnemy) {
-      this.onVisualCue('敌方开火', true);
+      this.onVisualCue(t('cue.enemyFire'), true);
     }
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
@@ -2267,7 +2268,7 @@ export class AudioSystem {
 
   // R10 Pillar 1 & 5: High-pressure CO2 fire extinguisher rupture crack + 3.2s pressurized cold gas jet hiss!
   playCo2Vent() {
-    this.onVisualCue('CO2 气瓶泄压', false);
+    this.onVisualCue(t('cue.co2Vent'), false);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
@@ -2402,7 +2403,7 @@ export class AudioSystem {
   }
 
   playEmptyClick() {
-    this.onVisualCue('弹匣已空 · 按 R 换弹', false);
+    this.onVisualCue(t('cue.dryFire'), false);
     this._beep(520, 0.035, 0.12, 'square');
   }
 
@@ -2420,7 +2421,7 @@ export class AudioSystem {
   }
 
   playReloadComplete() {
-    this.onVisualCue('换弹完成', false);
+    this.onVisualCue(t('cue.reloadDone'), false);
     this._beep(640, 0.055, 0.11, 'triangle');
     const t = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
     this._reloadTimers.push(t);
@@ -2457,7 +2458,7 @@ export class AudioSystem {
   }
 
   playPaHornDestroy() {
-    this.onVisualCue('广播喇叭已损毁', false);
+    this.onVisualCue(t('cue.paDestroyed'), false);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
     this._tone('triangle', 1180, 920, 0.14, 0.14, now, 0.0008);
@@ -2520,7 +2521,7 @@ export class AudioSystem {
   }
 
   playPlayerHit() {
-    this.onVisualCue('受到射击', true);
+    this.onVisualCue(t('cue.underFire'), true);
     this._beep(110, 0.14, 0.26, 'sawtooth');
   }
 
@@ -2544,7 +2545,7 @@ export class AudioSystem {
   }
 
   playBreakerSwitch(key) {
-    this.onVisualCue(`${key} 区供电已切断`, false);
+    this.onVisualCue(t('cue.powerCut', { zone: key }), false);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
     this._tone('sine', 175, 42, 0.28, 0.105, now);
@@ -2565,7 +2566,7 @@ export class AudioSystem {
   }
 
   playDoorUnlock(paAlarmGain = 1.0) {
-    this.onVisualCue('中央控制室应急门已开启', false);
+    this.onVisualCue(t('cue.doorOpened'), false);
     if (!this._ready()) return;
     const now = this.ctx.currentTime, paScale = _cl01(Number.isFinite(paAlarmGain) ? paAlarmGain : 1.0);
     if (paScale > 0.01) {
@@ -2606,7 +2607,7 @@ export class AudioSystem {
   }
 
   playRecorderPickup() {
-    this.onVisualCue('已取得橙色记录器 · 设施警报响起', true);
+    this.onVisualCue(t('cue.alarm'), true);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
     this._tone('triangle', 2450, 920, 0.14, 0.055, now);
@@ -2617,13 +2618,13 @@ export class AudioSystem {
   }
 
   playWinchStart() {
-    this.onVisualCue('缆车绞盘已启动 · 保持在车厢内', false);
+    this.onVisualCue(t('cue.winchStart'), false);
     this._beep(260, 0.25, 0.18, 'sawtooth');
   }
 
   playVictory() {
     this.stopWinchLoop();
-    this.onVisualCue('缆车驶离 · 撤离成功', false);
+    this.onVisualCue(t('cue.victory'), false);
     this._beep(523, 0.15, 0.16, 'triangle');
     setTimeout(() => this._beep(659, 0.15, 0.16, 'triangle'), 140);
     setTimeout(() => this._beep(784, 0.3, 0.18, 'triangle'), 280);
@@ -2631,7 +2632,7 @@ export class AudioSystem {
 
   playDefeat() {
     this.stopWinchLoop();
-    this.onVisualCue('生命归零 · 任务失败', true);
+    this.onVisualCue(t('cue.defeat'), true);
     this._beep(180, 0.22, 0.20, 'sawtooth');
     setTimeout(() => this._beep(120, 0.35, 0.20, 'sawtooth'), 200);
   }

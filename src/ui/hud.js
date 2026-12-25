@@ -5,6 +5,7 @@
 // calm non-combat auto-fade, full-HP de-emphasis, ADS focus mode, distance/occlusion-aware markers & H photo-mode toggle!
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
+import { t, getLang, setLang, onLangChange, translateZoneName } from '../i18n/i18n.js';
 
 export function formatMissionClock(elapsedSeconds = 0) {
   const n = Number(elapsedSeconds);
@@ -30,16 +31,16 @@ export function computeHudVisibilityProfile({ isPaused = false, isAds = false, i
 
 export function formatKeybindLegend() {
   return [
-    { key: 'WASD', action: '四向移动' },
-    { key: 'SHIFT', action: '按住冲刺' },
-    { key: 'C', action: '切换蹲姿（低顶防站起）' },
-    { key: 'LMB', action: '连续射击（600 RPM）' },
-    { key: 'RMB', action: '全息开镜（专注视野）' },
-    { key: 'R', action: '换弹（战术 / 空仓拉栓）' },
-    { key: 'T', action: '战术手电开关' },
-    { key: 'V', action: '检视武器' },
-    { key: 'E', action: '交互 / 长按切断供电' },
-    { key: 'ESC', action: '暂停行动' },
+    { key: 'WASD', action: t('key.wasd') },
+    { key: 'SHIFT', action: t('key.shift') },
+    { key: 'C', action: t('key.c') },
+    { key: 'LMB', action: t('key.lmb') },
+    { key: 'RMB', action: t('key.rmb') },
+    { key: 'R', action: t('key.r') },
+    { key: 'T', action: t('key.t') },
+    { key: 'V', action: t('key.v') },
+    { key: 'E', action: t('key.e') },
+    { key: 'ESC', action: t('key.esc') },
   ];
 }
 
@@ -154,8 +155,8 @@ export function computeReloadPromptState(ammoInMag, magCapacity, reserveAmmo, is
   const cap = Math.max(1, Math.floor(Number(magCapacity) || 30));
   const mag = Math.max(0, Math.floor(Number(ammoInMag) || 0)), res = Math.max(0, Math.floor(Number(reserveAmmo) || 0));
   if (mag / cap > 0.25) return none;
-  if (mag === 0) return res > 0 ? { visible: true, severity: 'empty', text: '弹匣已空 · 按 [R]' } : { visible: true, severity: 'depleted', text: '弹药耗尽' };
-  return res > 0 ? { visible: true, severity: 'low', text: '按 [R] 换弹' } : none;
+  if (mag === 0) return res > 0 ? { visible: true, severity: 'empty', text: t('hud.reloadEmptyPrompt') } : { visible: true, severity: 'depleted', text: t('hud.reloadDepleted') };
+  return res > 0 ? { visible: true, severity: 'low', text: t('hud.reloadLowPrompt') } : none;
 }
 
 // R44 Pillar 6: Restrained interaction hold-progress state (zero clutter when idle, #EAB547 holding, #69B695 complete)
@@ -170,21 +171,21 @@ export function computeHoldProgressState(progress01 = 0, active = false, label =
 
 // R31 Pillar 6: Deterministic Tactical Stance Indicator (#hud-stance, 4px grid, #10151B / #EAB547 / #84919E)
 export function formatStanceReadout(crouched = false, sprinting = false) {
-  if (crouched) return { code: 'CROUCH', label: '蹲伏', accentHex: '#EAB547' };
-  if (sprinting) return { code: 'SPRINT', label: '冲刺', accentHex: '#EAB547' };
-  return { code: 'STAND', label: '站立', accentHex: '#84919E' };
+  if (crouched) return { code: 'CROUCH', label: t('hud.stanceCrouch'), accentHex: '#EAB547' };
+  if (sprinting) return { code: 'SPRINT', label: t('hud.stanceSprint'), accentHex: '#EAB547' };
+  return { code: 'STAND', label: t('hud.stanceStand'), accentHex: '#84919E' };
 }
 
 // R32 Pillar 6: Deterministic Bottom-Center Pointer-Lock / Keybind Hint Badge (#hud-hint / #pointer-hint, 0 clutter when locked/paused!)
 export function formatPointerHintState(locked = false, paused = false) {
   if (locked || paused) return { visible: false, text: '', muted: true };
-  return { visible: true, text: '点击画面锁定鼠标视角 · ESC 暂停', muted: false };
+  return { visible: true, text: t('hud.pointerHint'), muted: false };
 }
 
 export function formatSettingsSummary(quality = 'medium', muted = false, showFps = false) {
-  const qualityLabel = quality === 'low' ? '低画质' : '中画质';
-  const audioLabel = muted ? '静音' : '音频开启';
-  const fpsLabel = showFps ? 'FPS 显示' : 'FPS 隐藏';
+  const qualityLabel = quality === 'low' ? t('settings.qualLow') : t('settings.qualMed');
+  const audioLabel = muted ? t('settings.audioMuted') : t('settings.audioOn');
+  const fpsLabel = showFps ? t('settings.fpsOn') : t('settings.fpsOff');
   return { text: `${qualityLabel} · ${audioLabel} · ${fpsLabel}`, qualityLabel, audioLabel, fpsLabel };
 }
 
@@ -192,7 +193,7 @@ export function formatSettingsSummary(quality = 'medium', muted = false, showFps
 export function formatSettingsSliderReadout(kind, value) {
   if (kind === 'quality') {
     const q = typeof value === 'string' ? value.toLowerCase() : value;
-    return q === 'low' || q === 0 ? '低' : q === 'high' || q === 2 ? '高' : '中';
+    return q === 'low' || q === 0 ? t('settings.qualLowShort') : q === 'high' || q === 2 ? t('settings.qualHigh') : t('settings.qualMedShort');
   }
   const n = Number.isFinite(Number(value)) ? Number(value) : 0;
   if (kind === 'sensitivity') return `${Math.max(0, n).toFixed(2)}×`;
@@ -204,8 +205,13 @@ export function formatSettingsSliderReadout(kind, value) {
 export function formatPauseStatusSummary(powerCutA = false, powerCutB = false, hasRecorder = false) {
   const a = Boolean(powerCutA), b = Boolean(powerCutB), r = Boolean(hasRecorder);
   const completedCount = (a ? 1 : 0) + (b ? 1 : 0) + (r ? 1 : 0);
-  const nextObjective = !a && !b ? '切断 A、B 两路供电' : !a ? '切断 A 区供电' : !b ? '切断 B 区供电' : !r ? '进入控制室取得记录器' : '前往大坝顶缆车撤离';
-  return { completedCount, totalCount: 3, statusText: `进度 ${completedCount}/3 · A${a ? '✓' : '○'} B${b ? '✓' : '○'} REC${r ? '✓' : '○'}`, nextObjective };
+  const nextObjective = !a && !b ? t('pause.nextCutBoth') : !a ? t('pause.nextCutA') : !b ? t('pause.nextCutB') : !r ? t('pause.nextRecorder') : t('pause.nextExtract');
+  return {
+    completedCount,
+    totalCount: 3,
+    statusText: t('pause.progress', { done: completedCount, total: 3, a: a ? '✓' : '○', b: b ? '✓' : '○', r: r ? '✓' : '○' }),
+    nextObjective,
+  };
 }
 
 export function formatDebriefSummary(elapsedSeconds = 0, shotsFired = 0, shotsHit = 0, enemiesEliminated = 0) {
@@ -226,7 +232,7 @@ export function formatMissionDebriefStats(elapsedSeconds = 0, shotsFired = 0, sh
   const sec = Math.max(0, Number.isFinite(Number(elapsedSeconds)) ? Number(elapsedSeconds) : 0);
   const d = formatDebriefSummary(sec, shotsFired, shotsHit, enemiesEliminated);
   const grade = sec <= 210 && d.accuracyPct >= 55 ? 'S' : sec <= 360 || d.accuracyPct >= 35 ? 'A' : 'B';
-  return { timeStr: d.timeText, accuracyPct: d.accuracyText, eliminationsLabel: `${d.eliminationsText} 名守卫`, grade };
+  return { timeStr: d.timeText, accuracyPct: d.accuracyText, eliminationsLabel: t('result.killsLabel', { count: d.eliminationsText }), grade };
 }
 
 // R49 Pillar 6: Zero-UI beauty-screenshot (?clean=1) & tactical HUD contrast visibility helper
@@ -260,10 +266,10 @@ export function computeHealthPulseState(hp = 100, maxHp = 100) {
 }
 
 export function formatFireModeBadge(fireMode = 'auto', isReloading = false, ammo = 30) {
-  if (isReloading) return { code: 'RLD', label: '换弹', tone: 'caution' };
-  if ((Number(ammo) || 0) <= 0) return { code: 'DRY', label: '空仓', tone: 'danger' };
-  if (fireMode === 'semi') return { code: 'SEMI', label: '单发', tone: 'nominal' };
-  return { code: 'AUTO', label: '连发', tone: 'nominal' };
+  if (isReloading) return { code: 'RLD', label: t('hud.fireReload'), tone: 'caution' };
+  if ((Number(ammo) || 0) <= 0) return { code: 'DRY', label: t('hud.fireDry'), tone: 'danger' };
+  if (fireMode === 'semi') return { code: 'SEMI', label: t('hud.fireSemi'), tone: 'nominal' };
+  return { code: 'AUTO', label: t('hud.fireAuto'), tone: 'nominal' };
 }
 
 // R39 Pillar 6: Deterministic directional damage arc bearing [-180, 180) & quadrant helper (#D94B45)
@@ -349,11 +355,16 @@ export class HudManager {
     this._cleanMode = false;
     this._prevStepState = { A: false, B: false, door: false, recorder: false, winch: false };
     this._stepPulseTimer = 0;
+    this._lastPauseMission = null;
+    this._lastResultPayload = null;
+    this._lastVisualTime = 0;
 
     this._buildDom();
     this._buildCompassStrip();
     this._bindEvents();
+    this.applyTranslations();
     this.syncSettingsUI(this.settings);
+    this._unsubLang = onLangChange(() => this.applyTranslations());
   }
 
   static showWebGL2Error(rootEl, message) {
@@ -363,9 +374,9 @@ export class HudManager {
           <div class="panel webgl-error-box">
             <div class="panel-kicker"><span>ERR // WEBGL2 REQUIRED</span><span>FATAL</span></div>
             <h1 class="game-title" style="font-size:44px;margin-bottom:12px;">gun</h1>
-            <h2 class="section-title">无法启动 3D 渲染（缺少 WebGL 2）</h2>
+            <h2 class="section-title">${t('err.webglHeading')}</h2>
             <p>${message}</p>
-            <p>建议检查项：确保浏览器已开启硬件加速、升级至桌面 Chrome 最新版本，并确认显卡驱动正常。</p>
+            <p>${t('err.webglHint')}</p>
           </div>
         </div>
       </div>
@@ -398,26 +409,26 @@ export class HudManager {
               <span id="mission-timer" class="objective-timer">00:00</span>
             </div>
             <div class="objective-row">
-              <div id="hud-objective" class="objective-text">切断两路供电 0/2</div>
+              <div id="hud-objective" class="objective-text">${t('mission.cutPower', { cut: 0 })}</div>
               <span id="hud-step-check" class="objective-check-pulse">${SVG_ICONS.check}</span>
             </div>
             <div id="hud-sub-pills" class="objective-sub">
-              <span id="pill-a" class="pill"><span class="pill-dot"></span><span class="pill-check" aria-hidden="true">✓</span><span class="pill-text">A 变压器场</span></span>
-              <span id="pill-b" class="pill pill-b"><span class="pill-dot"></span><span class="pill-check" aria-hidden="true">✓</span><span class="pill-text">B 排水泵房</span></span>
-              <span id="pill-alarm" class="pill alert hidden"><span class="pill-dot"></span><span>设施警报</span></span>
+              <span id="pill-a" class="pill"><span class="pill-dot"></span><span class="pill-check" aria-hidden="true">✓</span><span class="pill-text">${t('hud.pillA')}</span></span>
+              <span id="pill-b" class="pill pill-b"><span class="pill-dot"></span><span class="pill-check" aria-hidden="true">✓</span><span class="pill-text">${t('hud.pillB')}</span></span>
+              <span id="pill-alarm" class="pill alert hidden"><span class="pill-dot"></span><span id="pill-alarm-text">${t('hud.alarm')}</span></span>
             </div>
           </div>
           <div id="audio-cues" class="audio-cues"></div>
         </div>
 
         <div class="hud-top-right hud-peripheral">
-          <div id="zone-indicator" class="zone-badge">检修隧道</div>
+          <div id="zone-indicator" class="zone-badge">${translateZoneName('检修隧道')}</div>
           <div id="hud-fps" class="fps-badge hidden">60 FPS</div>
         </div>
 
         <div id="extract-banner" class="extraction-banner hidden">
           <div class="extraction-head">
-            <span id="extraction-title" class="extraction-title">缆车撤离中</span>
+            <span id="extraction-title" class="extraction-title">${t('hud.extractDefault')}</span>
             <span id="extraction-countdown" class="extraction-countdown">00.0 / 08.0s</span>
           </div>
           <div class="progress-track">
@@ -452,12 +463,12 @@ export class HudManager {
           </div>
         </div>
 
-        <div id="hud-hint" class="hud-hint hud-peripheral hidden"><div id="pointer-hint" class="pointer-hint lock-hint">${SVG_ICONS.mouse}<span id="pointer-hint-text">点击画面锁定鼠标视角 · ESC 暂停</span></div></div>
+        <div id="hud-hint" class="hud-hint hud-peripheral hidden"><div id="pointer-hint" class="pointer-hint lock-hint">${SVG_ICONS.mouse}<span id="pointer-hint-text">${t('hud.pointerHint')}</span></div></div>
 
         <!-- Bottom-Left Vitals (R24 + R31 4px grid: calm low-distraction is-full at 100 HP, sharp contrast < 100 HP & #hud-stance!) -->
         <div id="hud-health" class="hud-bottom-left hud-peripheral full-hp is-full">
           <div class="hp-row">
-            <span id="hud-stance" class="hud-stance" data-stance="STAND"><span id="stance-indicator" class="stance-pill">${SVG_ICONS.stanceStand}<span class="stance-label">站立</span></span></span>
+            <span id="hud-stance" class="hud-stance" data-stance="STAND"><span id="stance-indicator" class="stance-pill">${SVG_ICONS.stanceStand}<span class="stance-label">${t('hud.stanceStand')}</span></span></span>
             <span id="hud-hp" class="hp-value">100</span>
           </div>
           <div class="hp-bar-track"><div id="hud-hp-fill" class="hp-bar-fill"></div></div>
@@ -466,8 +477,8 @@ export class HudManager {
         <!-- Bottom-Right Ballistics (R25 + R37 4px grid: crisp tabular-nums readout, hairline divider, [T] light & fire-mode badge!) -->
         <div id="hud-ammo" class="hud-bottom-right hud-peripheral">
           <div class="ammo-top-row">
-            <span id="hud-flashlight" class="flashlight-badge"><span class="fl-dot"></span><span>[T] 灯</span></span>
-            <span id="hud-firemode" class="firemode-badge tone-nominal" data-tone="nominal"><span id="hud-firemode-code">AUTO</span><span id="hud-firemode-label" class="fm-label">连发</span></span>
+            <span id="hud-flashlight" class="flashlight-badge"><span class="fl-dot"></span><span id="hud-flashlight-text">${t('hud.flashlight')}</span></span>
+            <span id="hud-firemode" class="firemode-badge tone-nominal" data-tone="nominal"><span id="hud-firemode-code">AUTO</span><span id="hud-firemode-label" class="fm-label">${t('hud.fireAuto')}</span></span>
             <span id="hud-mag" class="ammo-main">30</span>
             <span class="ammo-sep">/</span>
             <span id="hud-reserve" class="ammo-reserve">120</span>
@@ -487,13 +498,18 @@ export class HudManager {
             <span>HELIOS HYDROELECTRIC FACILITY · SECTOR 07 · EST. 1986</span>
           </div>
           <div class="topbar-right">
-            <span id="menu-live-clock">02:17:00 · 暴雨 7°C · EL. 1,472M</span>
+            <span id="menu-live-clock">02:17:00 · ${t('menu.weather')} · EL. 1,472M</span>
+            <div id="menu-lang-toggle" class="lang-toggle" role="group" aria-label="Language">
+              <button type="button" id="menu-lang-zh" class="lang-btn" data-lang="zh">中文</button>
+              <span class="lang-sep">/</span>
+              <button type="button" id="menu-lang-en" class="lang-btn" data-lang="en">EN</button>
+            </div>
           </div>
         </div>
 
         <div class="menu-main">
           <div class="menu-left-col">
-            <div class="title-kicker">赫利俄斯水电站 · SECTOR 07</div>
+            <div id="menu-kicker" class="title-kicker">${t('menu.kicker')}</div>
             <div class="title-brand-row">
               ${SVG_ICONS.crest}
               <h1 class="game-title">gun</h1>
@@ -502,34 +518,34 @@ export class HudManager {
               <div class="title-rule-accent"></div>
               <div class="title-rule-line"></div>
             </div>
-            <div class="game-subtitle">第一人称雨夜战术潜入与撤离</div>
+            <div id="menu-subtitle" class="game-subtitle">${t('menu.subtitle')}</div>
 
             <div class="mission-steps">
               <div class="mission-step-row">
                 <span class="step-num">01</span>
-                <span>切断 <strong>A 变压器场</strong> 与 <strong>B 排水泵房</strong> 两路供电</span>
+                <span id="menu-step-1">${t('menu.step1')}</span>
               </div>
               <div class="mission-step-row">
                 <span class="step-num">02</span>
-                <span>进入 <strong>中央控制室</strong> 取走橙色数据记录器</span>
+                <span id="menu-step-2">${t('menu.step2')}</span>
               </div>
               <div class="mission-step-row">
                 <span class="step-num">03</span>
-                <span>登上 <strong>坝顶缆车</strong> 启动绞盘并坚守 8 秒撤离</span>
+                <span id="menu-step-3">${t('menu.step3')}</span>
               </div>
             </div>
 
             <div class="cmd-rail">
               <button id="btn-start" class="cmd-btn primary">
-                <span class="cmd-btn-left">${SVG_ICONS.play}<span>开始</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.play}<span id="btn-start-label">${t('menu.start')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-menu-settings" class="cmd-btn">
-                <span class="cmd-btn-left">${SVG_ICONS.sliders}<span>设置</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.sliders}<span id="btn-menu-settings-label">${t('menu.settings')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-menu-controls" class="cmd-btn">
-                <span class="cmd-btn-left">${SVG_ICONS.keyboard}<span>操作说明</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.keyboard}<span id="btn-menu-controls-label">${t('menu.controls')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
             </div>
@@ -537,7 +553,7 @@ export class HudManager {
         </div>
 
         <div class="menu-bottombar">
-          <div>WASD 移动 · 鼠标瞄准 · 右键全息开镜 · E 交互 · H 隐藏界面 · Esc 暂停</div>
+          <div id="menu-bottom-hint">${t('menu.bottomHint')}</div>
           <div id="menu-cert-seal" class="menu-version cert-footer-seal">${getCommercialCertificationBadge().footerText}</div>
         </div>
       </div>
@@ -547,35 +563,33 @@ export class HudManager {
         <div class="panel-shell">
           <div class="panel">
             <div class="panel-kicker"><span>HELIOS-07 // PAUSED</span><span>ESC</span></div>
-            <h2 class="section-title">行动已暂停</h2>
-            <p id="pause-reason" class="panel-desc">
-              模拟、空间音频与任务计时均已冻结。点击“继续行动”将重新锁定视角并回到现场。
-            </p>
+            <h2 id="pause-title" class="section-title">${t('pause.title')}</h2>
+            <p id="pause-reason" class="panel-desc">${t('pause.desc')}</p>
             <div id="pause-status-summary" class="pause-status-strip" aria-live="polite">
               <span class="pause-status-dot" aria-hidden="true"></span>
-              <span id="pause-status-text">进度 0/3 · A○ B○ REC○</span>
-              <span id="pause-status-next" class="pause-status-next">切断 A、B 两路供电</span>
+              <span id="pause-status-text"></span>
+              <span id="pause-status-next" class="pause-status-next"></span>
             </div>
             <div class="modal-section-divider" aria-hidden="true"></div>
             <div class="btn-stack">
               <button id="btn-resume" class="cmd-btn primary">
-                <span class="cmd-btn-left">${SVG_ICONS.play}<span>继续行动</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.play}<span id="btn-resume-label">${t('pause.resume')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-pause-settings" class="cmd-btn">
-                <span class="cmd-btn-left">${SVG_ICONS.sliders}<span>设置</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.sliders}<span id="btn-pause-settings-label">${t('pause.settings')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-pause-controls" class="cmd-btn">
-                <span class="cmd-btn-left">${SVG_ICONS.keyboard}<span>操作说明</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.keyboard}<span id="btn-pause-controls-label">${t('pause.controls')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-pause-restart" class="cmd-btn">
-                <span class="cmd-btn-left">${SVG_ICONS.restart}<span>重新开始</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.restart}<span id="btn-pause-restart-label">${t('pause.restart')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-pause-menu" class="cmd-btn danger">
-                <span class="cmd-btn-left">${SVG_ICONS.exit}<span>返回主菜单</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.exit}<span id="btn-pause-menu-label">${t('pause.menu')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
             </div>
@@ -589,11 +603,19 @@ export class HudManager {
         <div id="settings-panel" class="panel-shell">
           <div class="panel">
             <div class="panel-kicker"><span>CFG // PREFERENCES</span><span>LOCAL</span></div>
-            <h2 class="section-title">系统设置</h2>
+            <h2 id="settings-title" class="section-title">${t('settings.title')}</h2>
+
+            <div class="setting-row-card">
+              <span id="label-lang">${t('settings.language')}</span>
+              <div class="segmented-control" role="group" aria-label="Language">
+                <button type="button" id="set-lang-zh" class="seg-btn" data-lang="zh">中文</button>
+                <button type="button" id="set-lang-en" class="seg-btn" data-lang="en">EN</button>
+              </div>
+            </div>
 
             <div class="setting-item">
               <div class="setting-header">
-                <label for="set-sens">鼠标灵敏度</label>
+                <label id="label-sens" for="set-sens">${t('settings.sens')}</label>
                 <span id="val-sens" class="setting-value">1.00×</span>
               </div>
               <input id="set-sens" class="tactical-range" type="range" min="0.2" max="2.5" step="0.05" />
@@ -601,7 +623,7 @@ export class HudManager {
 
             <div class="setting-item">
               <div class="setting-header">
-                <label for="set-vol">主音量</label>
+                <label id="label-vol" for="set-vol">${t('settings.vol')}</label>
                 <span id="val-vol" class="setting-value">65%</span>
               </div>
               <input id="set-vol" class="tactical-range" type="range" min="0" max="1" step="0.05" />
@@ -609,7 +631,7 @@ export class HudManager {
 
             <div class="setting-item">
               <div class="setting-header">
-                <label for="set-bob">镜头晃动</label>
+                <label id="label-bob" for="set-bob">${t('settings.bob')}</label>
                 <span id="val-bob" class="setting-value">100%</span>
               </div>
               <input id="set-bob" class="tactical-range" type="range" min="0" max="1" step="0.1" />
@@ -618,15 +640,15 @@ export class HudManager {
             <div class="modal-section-divider" aria-hidden="true"></div>
 
             <div class="setting-row-card">
-              <span>画质档位</span>
-              <div class="segmented-control" role="group" aria-label="画质档位">
-                <button type="button" id="qual-medium" class="seg-btn active" data-quality="medium">中画质</button>
-                <button type="button" id="qual-low" class="seg-btn" data-quality="low">低画质</button>
+              <span id="label-quality">${t('settings.quality')}</span>
+              <div class="segmented-control" role="group" aria-label="Quality">
+                <button type="button" id="qual-medium" class="seg-btn active" data-quality="medium">${t('settings.qualMed')}</button>
+                <button type="button" id="qual-low" class="seg-btn" data-quality="low">${t('settings.qualLow')}</button>
               </div>
             </div>
 
             <div class="setting-row-card">
-              <label for="set-dynres" style="cursor:pointer;">动态渲染分辨率</label>
+              <label id="label-dynres" for="set-dynres" style="cursor:pointer;">${t('settings.dynRes')}</label>
               <label class="tac-switch">
                 <input id="set-dynres" type="checkbox" />
                 <span class="tac-switch-track"></span>
@@ -634,7 +656,7 @@ export class HudManager {
             </div>
 
             <div class="setting-row-card">
-              <label for="set-showfps" style="cursor:pointer;">显示帧率 (FPS)</label>
+              <label id="label-showfps" for="set-showfps" style="cursor:pointer;">${t('settings.showFps')}</label>
               <label class="tac-switch">
                 <input id="set-showfps" type="checkbox" />
                 <span class="tac-switch-track"></span>
@@ -643,15 +665,15 @@ export class HudManager {
 
             <div id="settings-summary" class="settings-summary-strip" aria-live="polite">
               <span class="settings-summary-dot" aria-hidden="true"></span>
-              <span id="settings-summary-text">中画质 · 音频开启 · FPS 隐藏</span>
+              <span id="settings-summary-text"></span>
             </div>
 
             <div class="btn-row">
-              <button id="btn-settings-reset" class="cmd-btn" style="flex:0 0 38%;">
-                <span class="cmd-btn-left">${SVG_ICONS.restart}<span>恢复默认</span></span>
+              <button id="btn-settings-reset" class="cmd-btn" style="flex:0 0 42%;">
+                <span class="cmd-btn-left">${SVG_ICONS.restart}<span id="btn-settings-reset-label">${t('settings.reset')}</span></span>
               </button>
               <button id="btn-settings-back" class="cmd-btn primary" style="flex:1;">
-                <span class="cmd-btn-left"><span>确认并返回</span></span>
+                <span class="cmd-btn-left"><span id="btn-settings-back-label">${t('settings.back')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
             </div>
@@ -664,25 +686,11 @@ export class HudManager {
         <div class="panel-shell wide">
           <div class="panel">
             <div class="panel-kicker"><span>KEY // CONTROLS</span><span>DESKTOP</span></div>
-            <h2 class="section-title">操作说明</h2>
-            <div class="keymap-grid keybind-legend">
-              <div class="keymap-col">
-                <div class="keymap-col-title">移动与姿态</div>
-                ${formatKeybindLegend().slice(0, 3).map((e) => `<div class="keymap-row"><span class="keycap-group"><kbd class="kbd">${e.key}</kbd></span><span class="keybind-action">${e.action}</span></div>`).join('')}
-                <div class="keymap-row">
-                  <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
-                  <span class="keybind-action">跳跃 · 鼠标环视瞄准</span>
-                </div>
-              </div>
-
-              <div class="keymap-col">
-                <div class="keymap-col-title">战斗与界面</div>
-                ${formatKeybindLegend().slice(3).map((e) => `<div class="keymap-row"><span class="keycap-group"><kbd class="kbd">${e.key}</kbd></span><span class="keybind-action">${e.action}</span></div>`).join('')}
-              </div>
-            </div>
+            <h2 id="controls-title" class="section-title">${t('controls.title')}</h2>
+            <div id="controls-keymap-grid" class="keymap-grid keybind-legend"></div>
             <div class="btn-row">
               <button id="btn-controls-back" class="cmd-btn primary">
-                <span class="cmd-btn-left"><span>返回</span></span>
+                <span class="cmd-btn-left"><span id="btn-controls-back-label">${t('controls.back')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
             </div>
@@ -696,37 +704,37 @@ export class HudManager {
           <div class="panel">
             <div class="panel-kicker"><span>HELIOS-07 // DEBRIEF</span><span>SECTOR 07</span></div>
             <div class="result-header-row">
-              <div id="result-badge" class="result-badge victory" style="margin:0;">撤离成功</div>
+              <div id="result-badge" class="result-badge victory" style="margin:0;">${t('result.victoryBadge')}</div>
               <div id="result-grade" class="result-grade">S</div>
             </div>
-            <h2 id="result-title" class="section-title">已乘缆车安全撤离</h2>
-            <p id="result-desc" class="panel-desc">记录器已成功带离赫利俄斯水电站。</p>
+            <h2 id="result-title" class="section-title">${t('result.victoryTitle')}</h2>
+            <p id="result-desc" class="panel-desc">${t('result.victoryDesc')}</p>
 
             <div id="debrief-stats-grid" class="stats-grid">
               <div class="stat-card">
                 ${SVG_ICONS.clock}
-                <div class="stat-label">本局用时</div>
+                <div id="stat-label-time" class="stat-label">${t('result.statTime')}</div>
                 <div id="stat-time" class="stat-val">00:00</div>
               </div>
               <div class="stat-card">
                 ${SVG_ICONS.kills}
-                <div class="stat-label">击倒守卫</div>
+                <div id="stat-label-kills" class="stat-label">${t('result.statKills')}</div>
                 <div id="stat-kills" class="stat-val">0</div>
               </div>
               <div class="stat-card">
                 ${SVG_ICONS.target}
-                <div class="stat-label">命中率</div>
+                <div id="stat-label-acc" class="stat-label">${t('result.statAcc')}</div>
                 <div id="stat-acc" class="stat-val">0%</div>
               </div>
             </div>
 
             <div class="btn-stack">
               <button id="btn-result-restart" class="cmd-btn primary">
-                <span class="cmd-btn-left">${SVG_ICONS.restart}<span>重新开始（Enter）</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.restart}<span id="btn-result-restart-label">${t('result.restart')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-result-menu" class="cmd-btn">
-                <span class="cmd-btn-left">${SVG_ICONS.exit}<span>返回主菜单</span></span>
+                <span class="cmd-btn-left">${SVG_ICONS.exit}<span id="btn-result-menu-label">${t('result.menu')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
             </div>
@@ -766,6 +774,13 @@ export class HudManager {
       pillB: this.root.querySelector('#pill-b'),
       pillBText: this.root.querySelector('#pill-b .pill-text'),
       pillAlarm: this.root.querySelector('#pill-alarm'),
+      pillAlarmText: this.root.querySelector('#pill-alarm-text'),
+      flashlightText: this.root.querySelector('#hud-flashlight-text'),
+      menuLangZh: this.root.querySelector('#menu-lang-zh'),
+      menuLangEn: this.root.querySelector('#menu-lang-en'),
+      setLangZh: this.root.querySelector('#set-lang-zh'),
+      setLangEn: this.root.querySelector('#set-lang-en'),
+      controlsKeymapGrid: this.root.querySelector('#controls-keymap-grid'),
       audioCues: this.root.querySelector('#audio-cues'),
       zone: this.root.querySelector('#zone-indicator'),
       fps: this.root.querySelector('#hud-fps'),
@@ -857,10 +872,14 @@ export class HudManager {
     const hoverSfx = () => this.handlers.onUiHover && this.handlers.onUiHover();
     const clickSfx = () => this.handlers.onUiClick && this.handlers.onUiClick();
 
-    this.root.querySelectorAll('.cmd-btn, .seg-btn').forEach((btn) => {
+    this.root.querySelectorAll('.cmd-btn, .seg-btn, .lang-btn').forEach((btn) => {
       btn.addEventListener('mouseenter', hoverSfx);
       btn.addEventListener('click', clickSfx);
     });
+
+    for (const btn of [this.el.menuLangZh, this.el.menuLangEn, this.el.setLangZh, this.el.setLangEn]) {
+      if (btn) btn.addEventListener('click', () => setLang(btn.dataset.lang));
+    }
 
     this.root.querySelector('#btn-start').addEventListener('click', () => this.handlers.onStart());
     this.root.querySelector('#btn-menu-settings').addEventListener('click', () => this.showSettings('menu'));
@@ -941,7 +960,114 @@ export class HudManager {
     }
   }
 
+  applyTranslations() {
+    const lang = getLang();
+    const setText = (sel, key) => {
+      const node = this.root.querySelector(sel);
+      if (node) node.textContent = t(key);
+    };
+    const setHtml = (sel, key) => {
+      const node = this.root.querySelector(sel);
+      if (node) node.innerHTML = t(key);
+    };
+
+    // Language switcher active indicators
+    for (const [el, code] of [
+      [this.el.menuLangZh, 'zh'],
+      [this.el.menuLangEn, 'en'],
+      [this.el.setLangZh, 'zh'],
+      [this.el.setLangEn, 'en'],
+    ]) {
+      if (el) {
+        el.classList.toggle('active', lang === code);
+        el.setAttribute('aria-pressed', String(lang === code));
+      }
+    }
+
+    // Main Menu
+    setText('#menu-kicker', 'menu.kicker');
+    setText('#menu-subtitle', 'menu.subtitle');
+    setHtml('#menu-step-1', 'menu.step1');
+    setHtml('#menu-step-2', 'menu.step2');
+    setHtml('#menu-step-3', 'menu.step3');
+    setText('#btn-start-label', 'menu.start');
+    setText('#btn-menu-settings-label', 'menu.settings');
+    setText('#btn-menu-controls-label', 'menu.controls');
+    setText('#menu-bottom-hint', 'menu.bottomHint');
+    this.updateMenuClock(this._lastVisualTime || 0);
+
+    // Pause Overlay
+    setText('#pause-title', 'pause.title');
+    setText('#pause-reason', 'pause.desc');
+    setText('#btn-resume-label', 'pause.resume');
+    setText('#btn-pause-settings-label', 'pause.settings');
+    setText('#btn-pause-controls-label', 'pause.controls');
+    setText('#btn-pause-restart-label', 'pause.restart');
+    setText('#btn-pause-menu-label', 'pause.menu');
+    this.syncPauseStatus(this._lastPauseMission);
+
+    // Settings Overlay
+    setText('#settings-title', 'settings.title');
+    setText('#label-lang', 'settings.language');
+    setText('#label-sens', 'settings.sens');
+    setText('#label-vol', 'settings.vol');
+    setText('#label-bob', 'settings.bob');
+    setText('#label-quality', 'settings.quality');
+    setText('#qual-medium', 'settings.qualMed');
+    setText('#qual-low', 'settings.qualLow');
+    setText('#label-dynres', 'settings.dynRes');
+    setText('#label-showfps', 'settings.showFps');
+    setText('#btn-settings-reset-label', 'settings.reset');
+    setText('#btn-settings-back-label', 'settings.back');
+    this.syncSettingsUI(this.settings);
+
+    // Controls Overlay
+    setText('#controls-title', 'controls.title');
+    setText('#btn-controls-back-label', 'controls.back');
+    if (this.el.controlsKeymapGrid) {
+      const legend = formatKeybindLegend();
+      this.el.controlsKeymapGrid.innerHTML = `
+        <div class="keymap-col">
+          <div class="keymap-col-title">${t('controls.colMove')}</div>
+          ${legend.slice(0, 3).map((e) => `<div class="keymap-row"><span class="keycap-group"><kbd class="kbd">${e.key}</kbd></span><span class="keybind-action">${e.action}</span></div>`).join('')}
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
+            <span class="keybind-action">${t('key.space')}</span>
+          </div>
+        </div>
+        <div class="keymap-col">
+          <div class="keymap-col-title">${t('controls.colCombat')}</div>
+          ${legend.slice(3).map((e) => `<div class="keymap-row"><span class="keycap-group"><kbd class="kbd">${e.key}</kbd></span><span class="keybind-action">${e.action}</span></div>`).join('')}
+        </div>
+      `;
+    }
+
+    // Result Overlay static labels (+ live refresh if result screen is active)
+    setText('#stat-label-time', 'result.statTime');
+    setText('#stat-label-kills', 'result.statKills');
+    setText('#stat-label-acc', 'result.statAcc');
+    setText('#btn-result-restart-label', 'result.restart');
+    setText('#btn-result-menu-label', 'result.menu');
+    if (this._lastResultPayload && this.el.result && !this.el.result.classList.contains('hidden')) {
+      this._renderResultPayload(this._lastResultPayload);
+    }
+
+    // HUD static labels + force dynamic refresh on next frame
+    if (this.el.objective) this.el.objective.textContent = t('mission.cutPower', { cut: 0 });
+    if (this.el.pillAText) this.el.pillAText.textContent = t('hud.pillA');
+    if (this.el.pillBText) this.el.pillBText.textContent = t('hud.pillB');
+    if (this.el.zone) this.el.zone.textContent = translateZoneName('检修隧道');
+    if (this.el.extractionTitle) this.el.extractionTitle.textContent = t('hud.extractDefault');
+    if (this.el.pillAlarmText) this.el.pillAlarmText.textContent = t('hud.alarm');
+    if (this.el.flashlightText) this.el.flashlightText.textContent = t('hud.flashlight');
+    if (this.el.pointerHintText) this.el.pointerHintText.textContent = t('hud.pointerHint');
+    this._lastStance = '';
+    this._lastInteractText = '';
+    this._syncFireMode();
+  }
+
   syncPauseStatus(mission) {
+    this._lastPauseMission = mission || null;
     if (!this.el.pauseStatusText) return;
     const s = formatPauseStatusSummary(mission?.breakers?.A, mission?.breakers?.B, mission?.recorderTaken);
     this.el.pauseStatusText.textContent = s.statusText;
@@ -953,7 +1079,7 @@ export class HudManager {
     this._photoModeHidden = !this._photoModeHidden;
     this.el.hud.classList.toggle('photo-hidden', this._photoModeHidden);
     if (!this._photoModeHidden) {
-      this.showToast('HUD 已恢复（按 H 隐藏界面）', 1.4);
+      this.showToast(t('hud.restoredToast'), 1.4);
     }
   }
 
@@ -963,13 +1089,14 @@ export class HudManager {
   }
 
   updateMenuClock(visualTimeSeconds) {
+    this._lastVisualTime = Number(visualTimeSeconds) || 0;
     if (!this.el.menuClock) return;
     // HELIOS-07 unified world clock starting 02:17:00
-    const baseSec = 2 * 3600 + 17 * 60 + Math.floor(visualTimeSeconds);
+    const baseSec = 2 * 3600 + 17 * 60 + Math.floor(this._lastVisualTime);
     const hh = String(Math.floor(baseSec / 3600) % 24).padStart(2, '0');
     const mm = String(Math.floor(baseSec / 60) % 60).padStart(2, '0');
     const ss = String(baseSec % 60).padStart(2, '0');
-    const text = `${hh}:${mm}:${ss} · 暴雨 7°C · EL. 1,472M`;
+    const text = `${hh}:${mm}:${ss} · ${t('menu.weather')} · EL. 1,472M`;
     if (this.el.menuClock.textContent !== text) {
       this.el.menuClock.textContent = text;
     }
@@ -999,11 +1126,11 @@ export class HudManager {
     this.el.hud.classList.toggle('hidden', name !== 'playing');
   }
 
-  showResult({ victory, elapsedTime, kills, accuracyPercent, shotsFired, shotsHit, remainingHp = 100 }) {
+  _renderResultPayload({ victory, elapsedTime, kills, accuracyPercent, shotsFired, shotsHit, remainingHp = 100 }) {
     const fShots = Number.isFinite(shotsFired) ? shotsFired : accuracyPercent > 0 ? 100 : 0;
     const hShots = Number.isFinite(shotsHit) ? shotsHit : accuracyPercent > 0 ? Math.round(accuracyPercent) : 0;
     const stats = formatMissionDebriefStats(elapsedTime, fShots, hShots, kills);
-    this.el.resultBadge.textContent = victory ? '撤离成功' : '行动失败';
+    this.el.resultBadge.textContent = victory ? t('result.victoryBadge') : t('result.defeatBadge');
     this.el.resultBadge.className = `result-badge ${victory ? 'victory' : 'defeat'}`;
 
     if (victory) {
@@ -1019,13 +1146,16 @@ export class HudManager {
       this.el.debriefStatsGrid.classList.toggle('is-defeat', !victory);
     }
 
-    this.el.resultTitle.textContent = victory ? '已乘缆车安全撤离' : '行动中止 · 生命归零';
-    this.el.resultDesc.textContent = victory
-      ? '橙色数据记录器已带离赫利俄斯水电站。按 Enter 可再次潜入。'
-      : '你在交火中倒下。按 Enter 可完整重置并重新潜入。';
+    this.el.resultTitle.textContent = victory ? t('result.victoryTitle') : t('result.defeatTitle');
+    this.el.resultDesc.textContent = victory ? t('result.victoryDesc') : t('result.defeatDesc');
     this.el.statTime.textContent = stats.timeStr;
     this.el.statKills.textContent = stats.eliminationsLabel;
     this.el.statAcc.textContent = Number.isFinite(shotsFired) ? stats.accuracyPct : `${accuracyPercent ?? 0}%`;
+  }
+
+  showResult(payload) {
+    this._lastResultPayload = payload;
+    this._renderResultPayload(payload);
     this.showScreen('result');
   }
 
@@ -1286,12 +1416,12 @@ export class HudManager {
     this.el.pillA.classList.toggle('is-active', !missionStatus.doneA);
     this.el.pillA.classList.toggle('just-done', !isFrozen && missionStatus.doneA && this._breakerDoneAge.A < 1.25 && mission.elapsedTime > 0.05);
     this.el.pillA.classList.toggle('faded', this._breakerDoneAge.A > 4.0);
-    this.el.pillAText.textContent = missionStatus.doneA ? 'A区已断电' : 'A 变压器场';
+    this.el.pillAText.textContent = missionStatus.doneA ? t('hud.pillADone') : t('hud.pillA');
     this.el.pillB.classList.toggle('done', missionStatus.doneB);
     this.el.pillB.classList.toggle('is-active', !missionStatus.doneB);
     this.el.pillB.classList.toggle('just-done', !isFrozen && missionStatus.doneB && this._breakerDoneAge.B < 1.25 && mission.elapsedTime > 0.05);
     this.el.pillB.classList.toggle('faded', this._breakerDoneAge.B > 4.0);
-    this.el.pillBText.textContent = missionStatus.doneB ? 'B区已断电' : 'B 排水泵房';
+    this.el.pillBText.textContent = missionStatus.doneB ? t('hud.pillBDone') : t('hud.pillB');
     this.el.pillAlarm.classList.toggle('hidden', !mission.alarmActive);
 
     // Top-right Zone & Optional FPS (hidden by default unless toggled in Settings!)
@@ -1372,7 +1502,9 @@ export class HudManager {
       const pct = Math.round(weapon.getReloadProgress() * 100);
       this.el.ammoBar.style.width = `${pct}%`;
       this.el.ammoBar.className = 'ammo-thin-fill reloading';
-      this.el.ammoStatus.textContent = weapon.lastReloadWasEmpty ? `空仓换弹 · ${pct}%` : `战术换弹 · ${pct}%`;
+      this.el.ammoStatus.textContent = weapon.lastReloadWasEmpty
+        ? t('hud.reloadEmptyProgress', { pct })
+        : t('hud.reloadTacProgress', { pct });
       if (this.el.reloadHairline && this.el.reloadHairlineFill) {
         this.el.reloadHairline.classList.toggle('active', !isFrozen);
         this.el.reloadHairlineFill.style.width = `${pct}%`;
@@ -1390,11 +1522,11 @@ export class HudManager {
         this.el.reloadHairlineFill.style.width = '0%';
       }
       if (isEmptyMag) {
-        this.el.ammoStatus.textContent = weapon.reserve > 0 ? '弹匣已空 · R' : '弹药耗尽';
+        this.el.ammoStatus.textContent = weapon.reserve > 0 ? t('hud.ammoEmptyShort') : t('hud.reloadDepleted');
       } else if (isLowMag) {
-        this.el.ammoStatus.textContent = weapon.reserve <= 0 ? '弹药危急' : '弹药偏低';
+        this.el.ammoStatus.textContent = weapon.reserve <= 0 ? t('hud.ammoCritical') : t('hud.ammoLow');
       } else if (weapon.reserve <= 30 && weapon.reserve > 0) {
-        this.el.ammoStatus.textContent = '备弹偏低';
+        this.el.ammoStatus.textContent = t('hud.reserveLow');
       } else {
         this.el.ammoStatus.textContent = '';
       }
@@ -1454,8 +1586,8 @@ export class HudManager {
       this.el.extractionBanner.classList.toggle('paused', !mission.inExtractionZone);
       const ext = formatExtractionCountdown(mission.extractionProgress, mission.config.extractionDuration);
       this.el.extractionTitle.textContent = mission.inExtractionZone
-        ? '缆车撤离中 · 保持在车厢内'
-        : '返回车厢继续撤离';
+        ? t('hud.extractHolding')
+        : t('hud.extractReturn');
       if (this.el.extractionCountdown) {
         this.el.extractionCountdown.textContent = ext.text;
       }

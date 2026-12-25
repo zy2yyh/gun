@@ -2,6 +2,7 @@ import './styles/main.css';
 import { GameEngine } from './game/gameEngine.js';
 import { HudManager } from './ui/hud.js';
 import { WebGL2UnavailableError } from './render/renderer.js';
+import { t } from './i18n/i18n.js';
 
 function bootstrap() {
   const canvasContainer = document.getElementById('canvas-container');
@@ -17,7 +18,7 @@ function bootstrap() {
     } else {
       HudManager.showWebGL2Error(
         uiRoot,
-        `初始化游戏时发生错误：${err?.message || String(err)}`
+        t('err.initPrefix', { msg: err?.message || String(err) })
       );
       console.error(err);
     }

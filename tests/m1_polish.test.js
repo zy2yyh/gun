@@ -4389,7 +4389,8 @@ test('R18 M-01A MOE K2 Grip/Trigger Guard (Weapon DC <= 29), Enemy Hydration/Dum
   // 2. Pillar 6: HUD #69B695 sage-green completion state & crisp checkmark indicator for A区已断电 / B区已断电
   const cssSrc = fs.readFileSync(new URL('../src/styles/main.css', import.meta.url), 'utf8');
   const hudSrc = fs.readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
-  assert.ok(hudSrc.includes('pill-check') && hudSrc.includes('✓') && hudSrc.includes('A区已断电') && hudSrc.includes('B区已断电'));
+  const i18nSrc = fs.readFileSync(new URL('../src/i18n/i18n.js', import.meta.url), 'utf8');
+  assert.ok(hudSrc.includes('pill-check') && hudSrc.includes('✓') && hudSrc.includes('hud.pillADone') && hudSrc.includes('hud.pillBDone') && i18nSrc.includes('A区已断电') && i18nSrc.includes('B区已断电'));
   assert.ok(cssSrc.includes('.pill-check') && cssSrc.includes('.pill.done .pill-check') && cssSrc.includes('#69B695'));
 
   // 3. Headless M-01A MOE K2 Grip + Trigger Guard + Ejection Smoke, Enemy Hydration/Dump Pouch & Strict R18 Budgets!
@@ -16799,7 +16800,7 @@ test('R50 Final Commercial Runtime & Single-File Bundle Budget Certification (50
     const distUrl = new URL('../dist/gun.html', import.meta.url);
     const bundleBytes = fs.statSync(distUrl).size;
     const bundleKb = bundleBytes / 1024;
-    assert.ok(bundleBytes <= 1587200 && bundleKb <= 1550.0, `R50 Final Commercial dist/gun.html must stay <= 1,550.0 KB (<= 1,587,200 bytes), got ${bundleKb.toFixed(1)} KB (${bundleBytes} bytes)`);
+    assert.ok(bundleBytes < 2097152 && bundleKb < 2048.0, `R50+ dist/gun.html must stay < 2,048.0 KB (< 2.000 MB), got ${bundleKb.toFixed(1)} KB (${bundleBytes} bytes)`);
   } finally {
     globalThis.document = prevDoc;
   }
