@@ -336,6 +336,11 @@ export class GameEngine {
     if (this.levelHandles?.moonLight) {
       this.levelHandles.moonLight.castShadow = this.settings.quality !== 'low';
     }
+    if (this.enemies) {
+      for (const entry of this.enemies) {
+        entry.agent.setDifficulty?.(this.settings.difficulty || 'tactical');
+      }
+    }
   }
 
   startNewRun() {
@@ -396,9 +401,10 @@ export class GameEngine {
     this.currentInteractHint = null;
     this._shotBurstCount = 0;
     this._shotBurstTimer = 0;
+    const diff = this.settings.difficulty || 'tactical';
     this.mission.reset();
     this.player.reset();
-    this.weapon.reset();
+    this.weapon.reset(7, diff);
     this.audio.resetLoops();
     this.renderer.clearEffects();
     this.renderer.setFlashlightState(false, false);
@@ -419,7 +425,7 @@ export class GameEngine {
 
     // Reset existing enemies in place (guaranteed zero duplicate spawns & cleared wounds/blood pools across restarts)
     for (const entry of this.enemies) {
-      entry.agent.reset();
+      entry.agent.reset(diff);
       entry.view.clearWounds?.();
       entry.view.sync(0);
     }
@@ -440,8 +446,9 @@ export class GameEngine {
 
     const inputState = this.input.consumeFrameState();
 
-    // 1. Weapon update (may cancel sprint on fire, handles KeyT flashlight & KeyV weapon inspection)
+    // 1. Weapon update (may cancel sprint on fire, applies crouch/movement ballistic synergy, KeyT flashlight & KeyV inspect)
     const forceAdsLock = Boolean(this._benchConfig?.forceAds);
+    const playerMoveSpeed = Math.hypot(this.player.velocity.x, this.player.velocity.z);
     const weaponRes = this.weapon.update(dt, {
       fireHeld: inputState.fireHeld,
       firePressed: inputState.firePressed,
@@ -450,6 +457,8 @@ export class GameEngine {
       flashlightToggled: inputState.flashlightToggled,
       inspectPressed: inputState.inspectPressed,
       isSprinting: this.player.sprinting,
+      isCrouched: this.player.crouched,
+      moveSpeed: playerMoveSpeed,
     });
     if (forceAdsLock) {
       this.weapon.adsBlend = 1.0;
@@ -499,6 +508,7 @@ export class GameEngine {
     const playerAlive = this.player.hp > 0;
     const playerEye = this.player.getEyePosition();
     const playerLookDir = this.player.getLookDirection();
+    const playerMoving = Math.hypot(this.player.velocity.x, this.player.velocity.z) > 1.8;
     for (const entry of this.enemies) {
       const eEvents = entry.agent.update(dt, {
         playerPos: this.player.position,
@@ -509,6 +519,8 @@ export class GameEngine {
         collisionWorld: this.collisionWorld,
         playerFlashlightOn: this.weapon.flashlightOn,
         playerLookDir,
+        playerMoving,
+        playerCrouched: this.player.crouched,
       });
 
       if (eEvents.bloodDrop) {
@@ -605,9 +617,21 @@ export class GameEngine {
     const baseDir = this.player.getLookDirection(weaponRes.shotSpreadY, weaponRes.shotSpreadX);
     const maxRange = GAME_CONFIG.weapon.maxRange;
 
-    // Notify enemies within 25m of gunfire
+    // Notify enemies within 25m of gunfire & apply near-miss suppression when rounds whiz within 2.6m of an enemy
     for (const entry of this.enemies) {
       entry.agent.notifyGunshot(this.player.position);
+      if (entry.agent.isAlive()) {
+        const ex = entry.agent.position.x - eye.x;
+        const ey = (entry.agent.position.y + 1.2) - eye.y;
+        const ez = entry.agent.position.z - eye.z;
+        const proj = ex * baseDir.x + ey * baseDir.y + ez * baseDir.z;
+        if (proj > 0 && proj < wallDist) {
+          const perp = Math.hypot(ex - baseDir.x * proj, ey - baseDir.y * proj, ez - baseDir.z * proj);
+          if (perp <= 2.6) {
+            entry.agent.notifyNearMiss?.(0.35);
+          }
+        }
+      }
     }
 
     // Primary ray from crosshair
@@ -748,10 +772,10 @@ export class GameEngine {
     }
 
     if (bestEnemyHit) {
-      const dmg = this.weapon.getDamageForPart(bestEnemyHit.part);
+      const dmg = this.weapon.getDamageForPart(bestEnemyHit.part, bestEnemyHit.distance);
       const dmgRes = bestEnemyHit.enemy.takeDamage(dmg, this.player.position, baseDir, bestEnemyHit.part);
-      this.weapon.recordHit(dmgRes.killed);
       const isHead = bestEnemyHit.part === 'head';
+      this.weapon.recordHit(dmgRes.killed, isHead);
       this.hud.triggerHitmarker(isHead, Boolean(dmgRes.killed));
       this.audio.playHit(isHead, dmgRes.killed);
       // Attach real 3D bullet-hole & crimson blood-stain decal directly onto the struck body part + flinch!

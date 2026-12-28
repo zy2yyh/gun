@@ -120,6 +120,7 @@ export const GAME_CONFIG = {
     masterVolume: 0.65,
     cameraBob: 1.0,
     quality: 'medium', // 'medium' | 'low'
+    difficulty: 'tactical', // 'recruit' | 'tactical' | 'veteran'
     dynamicResolution: true,
     showFps: false, // Hidden by default per M1.5 restrained HUD design; toggleable in Settings
   },

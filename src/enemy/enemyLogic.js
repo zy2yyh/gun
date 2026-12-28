@@ -2,6 +2,7 @@
 // Follows gun.md §5: PATROL -> INVESTIGATE -> COMBAT -> SEARCH -> PATROL, plus DEAD state.
 
 import { GAME_CONFIG, createSeededRng } from '../config/gameConfig.js';
+import { getDifficultyPreset, computeEnemyEffectiveSpread } from '../config/combatBalance.js';
 import { rayIntersectAABB } from '../physics/collision.js';
 
 export const ENEMY_STATE = {
@@ -290,12 +291,28 @@ export class EnemyAgent {
     this.reset();
   }
 
-  reset() {
+  setDifficulty(difficultyId = 'tactical') {
+    this.difficultyPreset = getDifficultyPreset(difficultyId);
+    const maxHp = Math.round(this.config.maxHp * this.difficultyPreset.enemyHpScale);
+    this.effectiveMaxHp = maxHp;
+    if (this.hp > 0) {
+      this.hp = Math.min(maxHp, this.hp);
+    }
+  }
+
+  reset(difficultyId = null) {
     this.rng = createSeededRng(GAME_CONFIG.seed + this.seedOffset);
+    if (difficultyId) {
+      this.difficultyPreset = getDifficultyPreset(difficultyId);
+    } else if (!this.difficultyPreset) {
+      this.difficultyPreset = getDifficultyPreset('tactical');
+    }
+    this.effectiveMaxHp = Math.round(this.config.maxHp * this.difficultyPreset.enemyHpScale);
     this.position = { ...this.def.spawn };
     this.velocity = { x: 0, y: 0, z: 0 };
     this.yaw = this.def.yaw ?? 0;
-    this.hp = this.config.maxHp;
+    this.hp = this.effectiveMaxHp;
+    this.suppression = 0;
     this.state = ENEMY_STATE.PATROL;
 
     this.patrolWaypoints = (this.def.patrolWaypoints || [this.def.spawn]).map((p) => ({ ...p }));
@@ -454,10 +471,12 @@ export class EnemyAgent {
       return { killed: true, damaged: true };
     }
 
-    // R06 Pillar 4: Living enemy taking torso/limb hit triggers deterministic 0.22s physical ballistic hit-flinch!
+    // R06 Pillar 4: Living enemy taking torso/limb hit triggers deterministic 0.22s physical ballistic hit-flinch + suppression!
     this.hitFlinchTimer = HIT_FLINCH_DURATION;
+    this.suppression = Math.min(1, (this.suppression || 0) + 0.48);
     // R17 Pillar 4: Crossing below 50% HP triggers brief 0.18s heavy combat torso stagger without breaking aim!
-    if (prevHp > this.config.maxHp * 0.5 && this.hp <= this.config.maxHp * 0.5 && !this.lowHpStaggerTriggered) {
+    const effMaxHp = this.effectiveMaxHp || this.config.maxHp;
+    if (prevHp > effMaxHp * 0.5 && this.hp <= effMaxHp * 0.5 && !this.lowHpStaggerTriggered) {
       this.lowHpStaggerTriggered = true;
       this.lowHpStaggerTimer = LOW_HP_STAGGER_DURATION;
     }
@@ -480,6 +499,11 @@ export class EnemyAgent {
       this.alertTransitionTimer = ALERT_TRANSITION_DURATION;
     }
     return { killed: false, damaged: true };
+  }
+
+  notifyNearMiss(intensity = 0.35) {
+    if (!this.isAlive()) return;
+    this.suppression = Math.min(1, (this.suppression || 0) + Math.max(0.05, Number(intensity) || 0.35));
   }
 
   notifyGunshot(soundPos) {
@@ -543,6 +567,8 @@ export class EnemyAgent {
       collisionWorld,
       playerFlashlightOn = false,
       playerLookDir = null,
+      playerMoving = false,
+      playerCrouched = false,
     }
   ) {
     const events = {
@@ -557,6 +583,7 @@ export class EnemyAgent {
     if (this.hitFlinchTimer > 0) this.hitFlinchTimer = Math.max(0, this.hitFlinchTimer - dt);
     if (this.lowHpStaggerTimer > 0) this.lowHpStaggerTimer = Math.max(0, this.lowHpStaggerTimer - dt);
     if (this.alertTransitionTimer > 0) this.alertTransitionTimer = Math.max(0, this.alertTransitionTimer - dt);
+    if (this.suppression > 0) this.suppression = Math.max(0, this.suppression - dt / 2.4);
 
     if (!this.isAlive()) {
       this.combatTargetDist = null;
@@ -572,7 +599,8 @@ export class EnemyAgent {
           this.alertTransitionTimer = ALERT_TRANSITION_DURATION;
         }
         this.state = ENEMY_STATE.COMBAT;
-        this.sightDelayTimer = this.hasSeenPlayerInEngagement ? 0.25 : this.config.firstSightDelay;
+        const reactScale = this.difficultyPreset?.enemyReactionScale ?? 1.0;
+        this.sightDelayTimer = (this.hasSeenPlayerInEngagement ? 0.25 : this.config.firstSightDelay) * reactScale;
         this.hasSeenPlayerInEngagement = true;
         events.spottedPlayer = true;
       }
@@ -612,6 +640,8 @@ export class EnemyAgent {
           playerRadius,
           playerHeight,
           collisionWorld,
+          playerMoving,
+          playerCrouched,
           events,
         });
       }
@@ -662,7 +692,8 @@ export class EnemyAgent {
     }
 
     // R04: Wounded enemy (hp < 55%) periodically drops small dark glossy blood droplets while moving or staggering
-    if (this.hp > 0 && this.hp < this.config.maxHp * 0.55) {
+    const effMaxHp = this.effectiveMaxHp || this.config.maxHp;
+    if (this.hp > 0 && this.hp < effMaxHp * 0.55) {
       const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
       if (horizSpeed > 0.25 || this.hitFlashTimer > 0) {
         this.bloodDropTimer -= dt;
@@ -680,7 +711,7 @@ export class EnemyAgent {
     return events;
   }
 
-  _updateBurstFire(dt, { playerPos, playerEyePos, playerRadius, playerHeight, collisionWorld, events }) {
+  _updateBurstFire(dt, { playerPos, playerEyePos, playerRadius, playerHeight, collisionWorld, playerMoving = false, playerCrouched = false, events }) {
     if (this.burstShotsRemaining === 0) {
       this.burstCooldownTimer = Math.max(0, this.burstCooldownTimer - dt);
       if (this.burstCooldownTimer <= 0) {
@@ -710,6 +741,8 @@ export class EnemyAgent {
           playerRadius,
           playerHeight,
           collisionWorld,
+          playerMoving,
+          playerCrouched,
         });
         events.firedShots.push(shot);
 
@@ -720,7 +753,7 @@ export class EnemyAgent {
     }
   }
 
-  _fireShotAtPlayer({ playerPos, playerEyePos, playerRadius, playerHeight, collisionWorld }) {
+  _fireShotAtPlayer({ playerPos, playerEyePos, playerRadius, playerHeight, collisionWorld, playerMoving = false, playerCrouched = false }) {
     const origin = {
       x: this.position.x + Math.sin(this.yaw) * 0.42,
       y: this.position.y + 1.38,
@@ -736,11 +769,16 @@ export class EnemyAgent {
     const vz = target.z - origin.z;
     const dist = Math.max(0.1, Math.hypot(vx, vy, vz));
 
-    // Distance-scaled spread
-    const spread = Math.min(
+    // Distance-scaled spread modified fairly by suppression, player evasion & difficulty preset
+    const rawSpread = Math.min(
       this.config.maxSpreadRad,
       this.config.baseSpreadRad + dist * this.config.spreadPerMeter
     );
+    const spread = computeEnemyEffectiveSpread(rawSpread, this.suppression || 0, {
+      targetMoving: playerMoving,
+      targetCrouched: playerCrouched,
+      difficultySpreadScale: this.difficultyPreset?.enemySpreadScale ?? 1.0,
+    });
     const sx = (this.rng() * 2 - 1) * spread;
     const sy = (this.rng() * 2 - 1) * spread;
 
@@ -778,6 +816,7 @@ export class EnemyAgent {
     const playerHit = rayIntersectAABB(origin.x, origin.y, origin.z, dx, dy, dz, playerBox, maxPlayerT);
 
     if (playerHit) {
+      const dmgScale = this.difficultyPreset?.enemyDamageScale ?? 1.0;
       return {
         origin,
         endPoint: {
@@ -786,7 +825,7 @@ export class EnemyAgent {
           z: origin.z + dz * playerHit.distance,
         },
         hitPlayer: true,
-        damage: this.config.burstDamage,
+        damage: Math.max(1, Math.round(this.config.burstDamage * dmgScale)),
         attackerPos: { ...this.position },
       };
     }

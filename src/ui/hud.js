@@ -648,6 +648,15 @@ export class HudManager {
             </div>
 
             <div class="setting-row-card">
+              <span id="label-difficulty">${t('settings.difficulty')}</span>
+              <div class="segmented-control" role="group" aria-label="Difficulty">
+                <button type="button" id="diff-recruit" class="seg-btn" data-difficulty="recruit">${t('settings.diffRecruit')}</button>
+                <button type="button" id="diff-tactical" class="seg-btn active" data-difficulty="tactical">${t('settings.diffTactical')}</button>
+                <button type="button" id="diff-veteran" class="seg-btn" data-difficulty="veteran">${t('settings.diffVeteran')}</button>
+              </div>
+            </div>
+
+            <div class="setting-row-card">
               <label id="label-dynres" for="set-dynres" style="cursor:pointer;">${t('settings.dynRes')}</label>
               <label class="tac-switch">
                 <input id="set-dynres" type="checkbox" />
@@ -833,6 +842,9 @@ export class HudManager {
       valBob: this.root.querySelector('#val-bob'),
       qualMedium: this.root.querySelector('#qual-medium'),
       qualLow: this.root.querySelector('#qual-low'),
+      diffRecruit: this.root.querySelector('#diff-recruit'),
+      diffTactical: this.root.querySelector('#diff-tactical'),
+      diffVeteran: this.root.querySelector('#diff-veteran'),
       setDynRes: this.root.querySelector('#set-dynres'),
       setShowFps: this.root.querySelector('#set-showfps'),
       settingsSummary: this.root.querySelector('#settings-summary'),
@@ -906,12 +918,13 @@ export class HudManager {
     this.root.querySelector('#btn-result-restart').addEventListener('click', () => this.handlers.onRestart());
     this.root.querySelector('#btn-result-menu').addEventListener('click', () => this.handlers.onReturnToMenu());
 
-    const emitSettings = (qualityOverride = null) => {
+    const emitSettings = (qualityOverride = null, difficultyOverride = null) => {
       this.settings = {
         mouseSensitivity: parseFloat(this.el.setSens.value),
         masterVolume: parseFloat(this.el.setVol.value),
         cameraBob: parseFloat(this.el.setBob.value),
         quality: qualityOverride || this.settings.quality,
+        difficulty: difficultyOverride || this.settings.difficulty || 'tactical',
         dynamicResolution: this.el.setDynRes.checked,
         showFps: this.el.setShowFps.checked,
       };
@@ -926,6 +939,9 @@ export class HudManager {
     this.el.setShowFps.addEventListener('change', () => emitSettings());
     this.el.qualMedium.addEventListener('click', () => emitSettings('medium'));
     this.el.qualLow.addEventListener('click', () => emitSettings('low'));
+    this.el.diffRecruit?.addEventListener('click', () => emitSettings(null, 'recruit'));
+    this.el.diffTactical?.addEventListener('click', () => emitSettings(null, 'tactical'));
+    this.el.diffVeteran?.addEventListener('click', () => emitSettings(null, 'veteran'));
   }
 
   _paintRangeTrack(inputEl) {
@@ -952,6 +968,10 @@ export class HudManager {
 
     this.el.qualMedium.classList.toggle('active', this.settings.quality !== 'low');
     this.el.qualLow.classList.toggle('active', this.settings.quality === 'low');
+    const diff = this.settings.difficulty || 'tactical';
+    this.el.diffRecruit?.classList.toggle('active', diff === 'recruit');
+    this.el.diffTactical?.classList.toggle('active', diff === 'tactical');
+    this.el.diffVeteran?.classList.toggle('active', diff === 'veteran');
     this.el.setDynRes.checked = Boolean(this.settings.dynamicResolution);
     this.el.setShowFps.checked = Boolean(this.settings.showFps);
     this.el.fps.classList.toggle('hidden', !this.settings.showFps);
@@ -1015,6 +1035,10 @@ export class HudManager {
     setText('#label-quality', 'settings.quality');
     setText('#qual-medium', 'settings.qualMed');
     setText('#qual-low', 'settings.qualLow');
+    setText('#label-difficulty', 'settings.difficulty');
+    setText('#diff-recruit', 'settings.diffRecruit');
+    setText('#diff-tactical', 'settings.diffTactical');
+    setText('#diff-veteran', 'settings.diffVeteran');
     setText('#label-dynres', 'settings.dynRes');
     setText('#label-showfps', 'settings.showFps');
     setText('#btn-settings-reset-label', 'settings.reset');

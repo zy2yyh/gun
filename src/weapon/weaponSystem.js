@@ -1,6 +1,7 @@
 // Automatic rifle logic: fire rate, reload ammo conservation, recoil/spread, ADS, and accuracy tracking.
 
 import { GAME_CONFIG, createSeededRng } from '../config/gameConfig.js';
+import { computeBallisticDamage, computeStanceBallistics, getDifficultyPreset } from '../config/combatBalance.js';
 
 // Pure deterministic R06 barrel/suppressor thermal accumulation & cooling solver (0..1):
 // - Rises per shot (+0.14 per round, exceeding 0.35 after a 3-round burst)
@@ -21,10 +22,15 @@ export class WeaponSystem {
     this.reset();
   }
 
-  reset(seedOffset = 7) {
+  reset(seedOffset = 7, difficultyId = null) {
     this.rng = createSeededRng(GAME_CONFIG.seed + seedOffset);
+    if (difficultyId) this.difficultyId = difficultyId;
+    const preset = getDifficultyPreset(this.difficultyId || 'tactical');
     this.mag = this.config.magSize;
-    this.reserve = this.config.initialReserve;
+    this.reserve = Math.min(
+      this.config.maxReserve,
+      Math.round(this.config.initialReserve * preset.reserveAmmoScale)
+    );
     this.isReloading = false;
     this.reloadTimer = 0;
     this.currentReloadDuration = this.config.reloadDuration;
@@ -42,10 +48,12 @@ export class WeaponSystem {
     this.inspectTimer = 0;
     this.inspectDuration = 2.8;
     this.barrelHeat = 0;
+    this._stanceSpreadScale = 1.0;
 
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.kills = 0;
+    this.headshots = 0;
   }
 
   getFireInterval() {
@@ -65,7 +73,7 @@ export class WeaponSystem {
   getCurrentSpread() {
     const raw = Math.min(this.config.hipSpreadMax, this.config.hipSpreadBase + this.spreadBloom);
     const adsFactor = 1 - this.adsBlend * (1 - this.config.adsSpreadMultiplier);
-    return raw * adsFactor;
+    return raw * adsFactor * (this._stanceSpreadScale || 1.0);
   }
 
   getAccuracyPercent() {
@@ -97,12 +105,16 @@ export class WeaponSystem {
     return true;
   }
 
-  recordHit(isKill = false) {
+  recordHit(isKill = false, isHeadshot = false) {
     this.shotsHit += 1;
     if (isKill) this.kills += 1;
+    if (isHeadshot) this.headshots += 1;
   }
 
-  getDamageForPart(part) {
+  getDamageForPart(part, distanceMeters = 0) {
+    if (distanceMeters > 0) {
+      return computeBallisticDamage(part, distanceMeters, this.config.damage);
+    }
     if (part === 'head') return this.config.damage.head;
     if (part === 'torso') return this.config.damage.torso;
     return this.config.damage.limb;
@@ -223,6 +235,14 @@ export class WeaponSystem {
       result.cancelSprint = true;
     }
 
+    // Stance & movement ballistic synergy (crouch stabilizes recoil/spread; sprinting/fast movement widens hipfire)
+    const stance = computeStanceBallistics(
+      Boolean(input?.isCrouched),
+      this.adsBlend,
+      Number(input?.moveSpeed) || 0
+    );
+    this._stanceSpreadScale = stance.spreadScale;
+
     // Cannot fire while reloading
     if (wantsToFire && !this.isReloading && this.fireCooldown <= 0) {
       if (this.mag > 0) {
@@ -237,12 +257,12 @@ export class WeaponSystem {
         result.shotSpreadX = Math.cos(angle) * radius;
         result.shotSpreadY = Math.sin(angle) * radius;
 
-        // Increase bloom & recoil
+        // Increase bloom & recoil (scaled by ADS & crouch stance)
         this.spreadBloom = Math.min(
           this.config.hipSpreadMax - this.config.hipSpreadBase,
-          this.spreadBloom + this.config.hipSpreadPerShot
+          this.spreadBloom + this.config.hipSpreadPerShot * stance.recoilScale
         );
-        const adsRecoilScale = 1 - this.adsBlend * 0.35;
+        const adsRecoilScale = (1 - this.adsBlend * 0.35) * stance.recoilScale;
         const kickPitch = this.config.recoilPitchPerShot * adsRecoilScale;
         const kickYaw = (this.rng() * 2 - 1) * this.config.recoilYawRange * adsRecoilScale;
 
