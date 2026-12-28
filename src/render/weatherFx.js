@@ -53,6 +53,9 @@ export function createRainNightSkyDome() {
     uniforms: {
       uTime: { value: 0 },
       uLightning: { value: 0 },
+      uHorizonColor: { value: new THREE.Vector3(0.095, 0.175, 0.275) },
+      uZenithColor: { value: new THREE.Vector3(0.022, 0.048, 0.098) },
+      uWarmGlowColor: { value: new THREE.Vector3(0.45, 0.32, 0.16) },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -64,6 +67,9 @@ export function createRainNightSkyDome() {
     fragmentShader: `
       uniform float uTime;
       uniform float uLightning;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uZenithColor;
+      uniform vec3 uWarmGlowColor;
       varying vec3 vWorldDir;
 
       float hash(vec2 p) {
@@ -94,9 +100,9 @@ export function createRainNightSkyDome() {
         vec3 d = normalize(vWorldDir);
         float h = clamp(d.y, 0.0, 1.0);
 
-        vec3 horizon = vec3(0.095, 0.175, 0.275);
-        vec3 midSky = vec3(0.042, 0.092, 0.172);
-        vec3 zenith = vec3(0.022, 0.048, 0.098);
+        vec3 horizon = uHorizonColor;
+        vec3 midSky = mix(uHorizonColor, uZenithColor, 0.56);
+        vec3 zenith = uZenithColor;
 
         vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.28, h));
         col = mix(col, zenith, smoothstep(0.24, 0.85, h));
@@ -104,7 +110,7 @@ export function createRainNightSkyDome() {
         vec2 uv = d.xz / (d.y + 0.32) * 1.4 + vec2(uTime * 0.014, uTime * 0.008);
         float clouds = fbm(uv);
         float cloudMask = smoothstep(0.36, 0.78, clouds) * smoothstep(0.02, 0.35, h);
-        col = mix(col, vec3(0.14, 0.23, 0.35), cloudMask * 0.44);
+        col = mix(col, uHorizonColor * 1.35, cloudMask * 0.44);
 
         // Diffused moon halo behind overcast storm clouds
         vec3 moonDir = normalize(vec3(-0.32, 0.42, -0.85));
@@ -121,7 +127,7 @@ export function createRainNightSkyDome() {
 
         // Warm atmospheric facility bounce near low horizon
         float warmGlow = exp(-abs(d.y) * 9.5) * 0.14;
-        col += vec3(0.45, 0.32, 0.16) * warmGlow;
+        col += uWarmGlowColor * warmGlow;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -136,6 +142,11 @@ export function createRainNightSkyDome() {
       mat.uniforms.uTime.value = timeSeconds;
       mat.uniforms.uLightning.value = lightning;
       mesh.position.copy(cameraPos);
+    },
+    setPalette(atmo = {}) {
+      if (Array.isArray(atmo.skyHorizon)) mat.uniforms.uHorizonColor.value.set(...atmo.skyHorizon);
+      if (Array.isArray(atmo.skyZenith)) mat.uniforms.uZenithColor.value.set(...atmo.skyZenith);
+      if (Array.isArray(atmo.skyWarmGlow)) mat.uniforms.uWarmGlowColor.value.set(...atmo.skyWarmGlow);
     },
     dispose() {
       geo.dispose();

@@ -713,6 +713,38 @@ export function populateCollisionWorld(collisionWorld, levelData) {
     collisionWorld.addRamp(ramp);
   }
 
+  if (levelData.isCustomMap) {
+    for (const sv of levelData.surfaceVolumes || []) {
+      collisionWorld.addAABB({
+        ...sv,
+        tag: sv.surface,
+        blocksMovement: false,
+        blocksSight: false,
+        blocksBullets: true,
+      });
+    }
+    for (const lDef of levelData.lights || []) {
+      if (!lDef.mount || lDef.mount.type === 'none') continue;
+      const r = lDef.mount.type === 'wall' ? 0.28 : 0.42;
+      collisionWorld.addAABB({
+        id: `destruct_light_${lDef.id}`,
+        minX: lDef.x - r,
+        maxX: lDef.x + r,
+        minY: lDef.y - 0.28,
+        maxY: lDef.y + 0.30,
+        minZ: lDef.z - r,
+        maxZ: lDef.z + r,
+        tag: 'bulb',
+        surface: 'bulb',
+        blocksMovement: false,
+        blocksSight: false,
+        blocksBullets: true,
+        meta: { destructible: 'light', lightId: lDef.id },
+      });
+    }
+    return;
+  }
+
   // Bullet-only material hit volumes for Glass Windows & Water Surfaces (distinct shattering & splash impacts!)
   const surfaceVolumes = [
     // Control Room south observation windows (Destructible Glass: 1st hit cracks, 2nd hit shatters!)
@@ -952,12 +984,12 @@ export function isPointInBox(pos, box) {
   );
 }
 
-export function getZoneNameAt(pos, zones) {
+export function getZoneNameAt(pos, zones, fallback = '山间水电站') {
   for (let i = 0; i < zones.length; i += 1) {
     const z = zones[i];
     if (pos.x >= z.minX && pos.x <= z.maxX && pos.z >= z.minZ && pos.z <= z.maxZ) {
       return z.name;
     }
   }
-  return '山间水电站';
+  return fallback;
 }

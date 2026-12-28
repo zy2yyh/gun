@@ -12,6 +12,20 @@ import {
   getZoneNameAt,
 } from '../level/levelData.js';
 import {
+  DEFAULT_MAP_ID,
+  MAP_STORAGE_KEY,
+  getMapMeta,
+  isValidMapId,
+  parseMapQueryParam,
+  createLevelDataForMap,
+} from '../level/mapCatalog.js';
+import {
+  buildCustomMapScene,
+  syncCustomMapVisuals,
+  syncCustomMapSignLanguage,
+  disposeLevelScene,
+} from '../level/customMapBuilder.js';
+import {
   buildLevelScene,
   syncLevelVisuals,
   syncLevelSignLanguage,
@@ -66,6 +80,33 @@ function saveSettings(settings) {
   }
 }
 
+function loadSelectedMapId() {
+  try {
+    if (typeof window !== 'undefined' && window.location?.search) {
+      const params = new URLSearchParams(window.location.search);
+      // Preserve deterministic Helios-07 camera presets when ?cam=... benchmark flag is used
+      if (params.get('cam')) return DEFAULT_MAP_ID;
+      const fromUrl = parseMapQueryParam(window.location.search);
+      if (fromUrl) return fromUrl;
+    }
+    const stored = typeof window !== 'undefined' ? window.localStorage?.getItem(MAP_STORAGE_KEY) : null;
+    if (stored && isValidMapId(stored)) return stored;
+  } catch {
+    // Gracefully fall back to default map.
+  }
+  return DEFAULT_MAP_ID;
+}
+
+function saveSelectedMapId(mapId) {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage?.setItem(MAP_STORAGE_KEY, mapId);
+    }
+  } catch {
+    // Gracefully ignored under restricted storage policies.
+  }
+}
+
 export class GameEngine {
   constructor(canvasContainer, uiRoot) {
     this.canvasContainer = canvasContainer;
@@ -98,25 +139,24 @@ export class GameEngine {
       });
     }
 
-    // 1. Level blueprint & collision world
-    this.levelData = createLevelData();
+    // 1. Level blueprint & collision world (multi-map theater support)
+    this.currentMapId = loadSelectedMapId();
+    this.mapMeta = getMapMeta(this.currentMapId);
+    this.levelData = createLevelDataForMap(this.currentMapId);
     this.collisionWorld = new CollisionWorld(GAME_CONFIG.world.bounds);
     populateCollisionWorld(this.collisionWorld, this.levelData);
 
     // 2. Renderer (checks WebGL 2 availability)
     this.renderer = new GameRenderer(this.canvasContainer, this.settings);
-    this.levelHandles = buildLevelScene(
-      this.renderer.scene,
-      this.levelData,
-      this.renderer.planarReflection.sharedUniforms
-    );
+    this.levelHandles = this._buildActiveMapScene();
+    this.renderer.applyMapAtmosphere(this.mapMeta.atmosphere);
 
     // 3. Gameplay systems
     this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
     this.weapon = new WeaponSystem(GAME_CONFIG.weapon);
     this.mission = new MissionSystem(GAME_CONFIG.mission);
     this._unsubSignLang = onLangChange((lang) => {
-      syncLevelSignLanguage(this.levelHandles, this.mission, lang);
+      this._syncActiveMapSignLanguage(lang);
     });
 
     // 4. Enemies (array-driven for seamless M2 scaling)
@@ -132,10 +172,12 @@ export class GameEngine {
         onRestart: () => this.restart(),
         onReturnToMenu: () => this.returnToMenu(),
         onSettingsChange: (next) => this.updateSettings(next),
+        onSelectMap: (mapId) => this.selectMap(mapId),
         onUiHover: () => this.audio?.playUiHover(),
         onUiClick: () => this.audio?.playUiClick(),
       },
-      this.settings
+      this.settings,
+      this.currentMapId
     );
 
     this.audio = new AudioSystem((cueText, isWarn) => {
@@ -179,11 +221,89 @@ export class GameEngine {
     });
 
     // Initial menu state render (or opt-in deterministic benchmark camera preset via URL params)
-    syncLevelVisuals(this.levelHandles, this.mission, 0, 0);
+    this._syncActiveMapVisuals(0, 0, null, 0, false);
     this.hud.showScreen('menu');
     this.loop.setPaused(true);
     this._setupBenchmarkOverlayIfRequested();
     this.loop.start();
+  }
+
+  _buildActiveMapScene() {
+    if (this.levelData.isCustomMap) {
+      return buildCustomMapScene(
+        this.renderer.scene,
+        this.levelData,
+        this.renderer.planarReflection.sharedUniforms
+      );
+    }
+    return buildLevelScene(
+      this.renderer.scene,
+      this.levelData,
+      this.renderer.planarReflection.sharedUniforms
+    );
+  }
+
+  _syncActiveMapSignLanguage(lang = null) {
+    if (this.levelData?.isCustomMap) {
+      syncCustomMapSignLanguage(this.levelHandles, this.mission, lang);
+    } else {
+      syncLevelSignLanguage(this.levelHandles, this.mission, lang);
+    }
+  }
+
+  _syncActiveMapVisuals(timeSeconds, departureProgress = 0, focusPos = null, dt = 0.016, isFrozen = false) {
+    if (this.levelData?.isCustomMap) {
+      syncCustomMapVisuals(this.levelHandles, this.mission, timeSeconds, departureProgress, focusPos, dt, isFrozen);
+    } else {
+      syncLevelVisuals(this.levelHandles, this.mission, timeSeconds, departureProgress, focusPos, dt, isFrozen);
+    }
+  }
+
+  _isPlayerIndoors(pos) {
+    if (this.levelData?.isCustomMap) {
+      for (const box of this.levelData.indoorZones || []) {
+        if (isPointInBox(pos, box)) return true;
+      }
+      return false;
+    }
+    return isPositionIndoors(pos);
+  }
+
+  _clearEnemies() {
+    for (const entry of this.enemies) {
+      if (entry.view?.root) {
+        this.renderer.scene.remove(entry.view.root);
+      }
+    }
+    this.enemies.length = 0;
+  }
+
+  selectMap(mapId) {
+    const meta = getMapMeta(mapId);
+    if (!meta || meta.id === this.currentMapId) return;
+
+    this._clearEnemies();
+    disposeLevelScene(this.renderer.scene, this.levelHandles);
+
+    this.currentMapId = meta.id;
+    this.mapMeta = meta;
+    saveSelectedMapId(meta.id);
+
+    this.levelData = createLevelDataForMap(meta.id);
+    populateCollisionWorld(this.collisionWorld, this.levelData);
+    this.levelHandles = this._buildActiveMapScene();
+    if (this.levelHandles?.moonLight) {
+      this.levelHandles.moonLight.castShadow = this.settings.quality !== 'low';
+    }
+    this.renderer.applyMapAtmosphere(this.mapMeta.atmosphere);
+    this.renderer.clearEffects();
+
+    this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
+    this.mission.reset();
+    this.weapon.reset();
+    this._initEnemies();
+    this._syncActiveMapVisuals(this.visualTime, 0, null, 0, false);
+    this.hud.syncMapUI(meta.id);
   }
 
   _setupBenchmarkOverlayIfRequested() {
@@ -408,11 +528,13 @@ export class GameEngine {
     this.hud.clearTransientHud();
     this.input.clearAll();
 
-    // Restore dynamic control room door, breakable observation windows & destructible enamel mug colliders
+    // Restore dynamic control room door (+ Helios-only breakable glass & enamel mug colliders)
     this.collisionWorld.setColliderActive('control_door', true);
-    this.collisionWorld.setColliderActive('ctrl_glass_w', true);
-    this.collisionWorld.setColliderActive('ctrl_glass_e', true);
-    this.collisionWorld.setColliderActive('destruct_mug_ctrl_mug', true);
+    if (!this.levelData.isCustomMap) {
+      this.collisionWorld.setColliderActive('ctrl_glass_w', true);
+      this.collisionWorld.setColliderActive('ctrl_glass_e', true);
+      this.collisionWorld.setColliderActive('destruct_mug_ctrl_mug', true);
+    }
     if (this.levelHandles.controlDoorMesh && this.levelHandles.controlDoorBasePos) {
       this.levelHandles.controlDoorMesh.position.copy(this.levelHandles.controlDoorBasePos);
     }
@@ -424,7 +546,7 @@ export class GameEngine {
       entry.view.sync(0);
     }
 
-    syncLevelVisuals(this.levelHandles, this.mission, this.visualTime, 0);
+    this._syncActiveMapVisuals(this.visualTime, 0, null, 0, false);
   }
 
   _fixedUpdate(dt) {
@@ -457,7 +579,7 @@ export class GameEngine {
 
     if (weaponRes.flashlightToggled) {
       this.audio.playFlashlightToggle?.(weaponRes.flashlightOn);
-      this.renderer.setFlashlightState?.(weaponRes.flashlightOn, isPositionIndoors(this.player.position));
+      this.renderer.setFlashlightState?.(weaponRes.flashlightOn, this._isPlayerIndoors(this.player.position));
     }
     if (weaponRes.inspectStarted) {
       this.audio.playWeaponInspect?.();
@@ -564,15 +686,16 @@ export class GameEngine {
 
     // 8. Spatial & Dynamic Web Audio Soundscape (Rain indoor muffling & broken-window penetration, Transformer A & Pump B spool-down, Dam roar, Thunder delay, Breathing!)
     const ctrlWinStatus = getControlRoomWindowStatus(this.levelHandles);
+    const customMap = Boolean(this.levelData?.isCustomMap);
     this.audio.update(dt, {
       alarmActive: this.mission.alarmActive,
       winchStarted: this.mission.winchStarted,
       paused: false,
       playerPos: this.player.position,
-      isIndoors: isPositionIndoors(this.player.position),
-      inControlRoom: isPositionInControlRoom(this.player.position),
-      inPumpHouse: isPositionInPumpHouse(this.player.position),
-      underMetalCanopy: isUnderMetalCanopy(this.player.position),
+      isIndoors: this._isPlayerIndoors(this.player.position),
+      inControlRoom: customMap ? false : isPositionInControlRoom(this.player.position),
+      inPumpHouse: customMap ? false : isPositionInPumpHouse(this.player.position),
+      underMetalCanopy: customMap ? false : isUnderMetalCanopy(this.player.position),
       brokenWindowCount: ctrlWinStatus.brokenCount,
       crackedWindowCount: ctrlWinStatus.crackedCount,
       totalWindowCount: ctrlWinStatus.totalCount,
@@ -589,9 +712,9 @@ export class GameEngine {
   }
 
   _handlePlayerShot(weaponRes) {
-    const playerIndoors = isPositionIndoors(this.player.position);
-    const inTunnel = playerIndoors && this.player.position.z >= 45.0 && this.player.position.z <= 54.0 && Math.abs(this.player.position.x) <= 7.2;
-    const zoneTag = inTunnel ? 'tunnel' : isPositionInControlRoom(this.player.position) ? 'control' : 'plaza';
+    const playerIndoors = this._isPlayerIndoors(this.player.position);
+    const inTunnel = !this.levelData?.isCustomMap && playerIndoors && this.player.position.z >= 45.0 && this.player.position.z <= 54.0 && Math.abs(this.player.position.x) <= 7.2;
+    const zoneTag = inTunnel ? 'tunnel' : !this.levelData?.isCustomMap && isPositionInControlRoom(this.player.position) ? 'control' : 'plaza';
     this.audio.playShot(false, { isIndoors: playerIndoors, zoneTag });
     this._shotBurstCount = (this._shotBurstTimer > 0 ? (this._shotBurstCount || 0) : 0) + 1;
     this._shotBurstTimer = 1.25;
@@ -989,7 +1112,7 @@ export class GameEngine {
 
     const isFrozen = Boolean(this._benchConfig?.freeze);
     const lightFocusPos = this.phase === 'menu' ? this.renderer.camera.position : this.player.position;
-    syncLevelVisuals(this.levelHandles, this.mission, this.visualTime, departureProgress, lightFocusPos, dt, isFrozen);
+    this._syncActiveMapVisuals(this.visualTime, departureProgress, lightFocusPos, dt, isFrozen);
     if (!isFrozen && this.levelHandles.activeCo2Vents?.length > 0) {
       for (const vent of this.levelHandles.activeCo2Vents) {
         this.renderer.emitCo2VentPuffs?.(vent.origin, vent.dir, vent.intensity);
@@ -1001,21 +1124,26 @@ export class GameEngine {
     }
 
     if (this.phase === 'menu') {
-      // Smooth cursor parallax + rule-of-thirds asymmetric framing over wet spillway & dam!
+      // Smooth cursor parallax + cinematic framing adapted per active tactical theater!
       const pLerp = Math.min(1, dt * 4.0);
       this._menuParallaxX += (this._menuTargetParallaxX - this._menuParallaxX) * pLerp;
       this._menuParallaxY += (this._menuTargetParallaxY - this._menuParallaxY) * pLerp;
 
+      const mc = this.levelData.menuCamera || { pos: [-13.5, 6.2, 39.2], lookAt: [-12.0, 9.2, -32.0] };
       const sway = Math.sin(this.visualTime * 0.2) * 3.4;
       this.renderer.weaponRoot.visible = false;
       this.renderer.camera.fov = 62;
       this.renderer.camera.updateProjectionMatrix();
       this.renderer.camera.position.set(
-        -13.5 + sway + this._menuParallaxX * 1.6,
-        6.2 - this._menuParallaxY * 0.65,
-        39.2
+        mc.pos[0] + sway + this._menuParallaxX * 1.6,
+        mc.pos[1] - this._menuParallaxY * 0.65,
+        mc.pos[2]
       );
-      this.renderer.camera.lookAt(-12.0 + this._menuParallaxX * 0.9, 9.2 - this._menuParallaxY * 0.5, -32.0);
+      this.renderer.camera.lookAt(
+        mc.lookAt[0] + this._menuParallaxX * 0.9,
+        mc.lookAt[1] - this._menuParallaxY * 0.5,
+        mc.lookAt[2]
+      );
       this.hud.updateMenuClock(this.visualTime);
     } else {
       const departureState =
@@ -1041,7 +1169,7 @@ export class GameEngine {
           if (flHit) flashlightHitDist = flHit.distance;
         }
       }
-      const playerIndoors = isPositionIndoors(this.player.position);
+      const playerIndoors = this._isPlayerIndoors(this.player.position);
       if (this._benchConfig?.forceAds) {
         this.weapon.adsBlend = 1.0;
       }
@@ -1078,7 +1206,9 @@ export class GameEngine {
         mission: this.mission,
         player: this.player,
         weapon: this.weapon,
-        zoneName: translateZoneName(getZoneNameAt(this.player.position, this.levelData.zones)),
+        zoneName: translateZoneName(
+          getZoneNameAt(this.player.position, this.levelData.zones, this.levelData.fallbackZoneName)
+        ),
         fps: this.loop.fps,
         interactHint: this.currentInteractHint,
         objectiveMarkers: this._buildObjectiveMarkers(),

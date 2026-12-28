@@ -83,6 +83,8 @@ export class GameRenderer {
     this.scene.add(this.rainSystem.mesh);
     this.splashSystem = createRainSplashSystem(240);
     this.scene.add(this.splashSystem.mesh);
+    this._lightningEnabled = true;
+    this._fogDensityScale = 1.0;
 
     // Dynamic resolution state
     this.resScale = 1.0;
@@ -236,10 +238,10 @@ export class GameRenderer {
 
     if (isLow) {
       this.resScale = Math.min(this.resScale, 0.82);
-      this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * 0.65;
+      this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * 0.65 * (this._fogDensityScale || 1.0);
     } else {
       this.resScale = 1.0;
-      this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * 0.36;
+      this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * 0.36 * (this._fogDensityScale || 1.0);
     }
     this.planarReflection?.setEnabled(!isLow);
     this.postProcess?.setQuality(this.settings.quality);
@@ -1070,15 +1072,38 @@ export class GameRenderer {
     this.weaponView?.setFlashlightOn(on);
   }
 
+  applyMapAtmosphere(atmo = {}) {
+    if (typeof atmo.skyColor === 'number') {
+      this.scene.background.setHex(atmo.skyColor);
+    }
+    if (typeof atmo.fogColor === 'number' && this.scene.fog) {
+      this.scene.fog.color.setHex(atmo.fogColor);
+    }
+    this._fogDensityScale = Number.isFinite(Number(atmo.fogDensityScale)) ? Number(atmo.fogDensityScale) : 1.0;
+    const isLow = this.settings.quality === 'low';
+    if (this.scene.fog) {
+      this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * (isLow ? 0.65 : 0.36) * this._fogDensityScale;
+    }
+    this._lightningEnabled = atmo.lightningEnabled !== false;
+    if (this.rainSystem?.mesh) this.rainSystem.mesh.visible = atmo.rainVisible !== false;
+    if (this.splashSystem?.mesh) this.splashSystem.mesh.visible = atmo.splashVisible !== false;
+    this.skyDome?.setPalette?.(atmo);
+    this.postProcess?.setFogPalette?.(atmo.fogNear, atmo.fogFar);
+  }
+
   updateAtmosphere(timeSeconds, groundPos = null) {
-    const lightning = computeStormLightning(timeSeconds);
+    const lightning = this._lightningEnabled ? computeStormLightning(timeSeconds) : 0;
     const wind = getWindGust(timeSeconds);
     this.skyDome.update(timeSeconds, this.camera.position, lightning);
-    this.rainSystem.update(timeSeconds, this.camera.position, wind, lightning);
-    const focus = groundPos
-      ? new THREE.Vector3(groundPos.x, groundPos.y, groundPos.z)
-      : new THREE.Vector3(this.camera.position.x, 0.0, this.camera.position.z - 8.0);
-    this.splashSystem.update(timeSeconds, focus);
+    if (this.rainSystem.mesh.visible) {
+      this.rainSystem.update(timeSeconds, this.camera.position, wind, lightning);
+    }
+    if (this.splashSystem.mesh.visible) {
+      const focus = groundPos
+        ? new THREE.Vector3(groundPos.x, groundPos.y, groundPos.z)
+        : new THREE.Vector3(this.camera.position.x, 0.0, this.camera.position.z - 8.0);
+      this.splashSystem.update(timeSeconds, focus);
+    }
   }
 
   updateCameraAndWeapon(

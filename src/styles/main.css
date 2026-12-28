@@ -111,6 +111,8 @@ html, body {
 .menu-main {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 24px;
   flex: 1;
   padding: 16px 0;
 }
@@ -2115,3 +2117,21 @@ html, body {
   line-height: 1.7;
   color: #f4b7b4;
 }
+
+/* Main Menu Multi-Map Theater Selector */
+.menu-map-col{width:min(336px,34vw);display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+.map-selector-head{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--text-muted);padding-bottom:6px;border-bottom:1px solid var(--line-subtle)}
+.map-selector-count{color:var(--amber);font-variant-numeric:tabular-nums}
+.map-card-list{display:flex;flex-direction:column;gap:8px}
+.map-card{appearance:none;text-align:left;width:100%;padding:10px 12px;background:rgba(16,21,27,.76);border:1px solid rgba(132,145,158,.24);border-left:2px solid rgba(132,145,158,.45);color:var(--text-main);cursor:pointer;transition:border-color .16s ease,background .16s ease,transform .16s ease}
+.map-card:hover{background:rgba(20,27,36,.92);border-color:rgba(234,181,71,.5);border-left-color:var(--map-accent,#EAB547);transform:translateX(-2px)}
+.map-card.active{background:rgba(16,23,31,.94);border-color:var(--map-accent,#EAB547);border-left:3px solid var(--map-accent,#EAB547);box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.map-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;font-family:var(--mono);font-size:10px;letter-spacing:.08em}
+.map-card-code{color:var(--text-muted)}
+.map-card.active .map-card-code{color:var(--map-accent,#EAB547)}
+.map-card-tag{padding:1px 6px;border:1px solid rgba(132,145,158,.36);color:#E6E9EC;font-size:9.5px;font-weight:700}
+.map-card.active .map-card-tag{border-color:var(--map-accent,#EAB547);color:var(--map-accent,#EAB547)}
+.map-card-name{font-size:14px;font-weight:700;letter-spacing:.04em;color:#E6E9EC;margin-bottom:3px}
+.map-card-desc{font-size:11.5px;line-height:1.4;color:var(--text-muted);margin-bottom:6px}
+.map-card-foot{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10px;color:#84919E;letter-spacing:.05em}
+@media (max-width:920px){.menu-main{flex-direction:column;align-items:flex-start;justify-content:center}.menu-map-col{width:min(384px,100%)}.map-card-list{display:grid;grid-template-columns:repeat(2,1fr)}}

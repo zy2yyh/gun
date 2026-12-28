@@ -6,6 +6,7 @@
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
 import { t, getLang, setLang, onLangChange, translateZoneName } from '../i18n/i18n.js';
+import { MAP_CATALOG, getMapMeta, DEFAULT_MAP_ID } from '../level/mapCatalog.js';
 
 export function formatMissionClock(elapsedSeconds = 0) {
   const n = Number(elapsedSeconds);
@@ -338,10 +339,11 @@ function shortestAngleDiffDeg(targetDeg, headingDeg) {
 }
 
 export class HudManager {
-  constructor(rootEl, handlers, initialSettings) {
+  constructor(rootEl, handlers, initialSettings, initialMapId = DEFAULT_MAP_ID) {
     this.root = rootEl;
     this.handlers = handlers;
     this.settings = { ...GAME_CONFIG.defaultSettings, ...initialSettings };
+    this.selectedMapId = initialMapId || DEFAULT_MAP_ID;
     this.subScreenReturn = 'menu';
     this.hitmarkerTimer = 0;
     this.toastTimer = 0;
@@ -550,6 +552,14 @@ export class HudManager {
               </button>
             </div>
           </div>
+
+          <aside class="menu-map-col" aria-label="Map Selector">
+            <div class="map-selector-head">
+              <span id="map-selector-title">${t('map.selectorTitle')}</span>
+              <span id="map-selector-count" class="map-selector-count">01 / 04</span>
+            </div>
+            <div id="menu-map-grid" class="map-card-list"></div>
+          </aside>
         </div>
 
         <div class="menu-bottombar">
@@ -751,6 +761,9 @@ export class HudManager {
       controls: this.root.querySelector('#screen-controls'),
       result: this.root.querySelector('#screen-result'),
       menuClock: this.root.querySelector('#menu-live-clock'),
+      menuMapGrid: this.root.querySelector('#menu-map-grid'),
+      mapSelectorCount: this.root.querySelector('#map-selector-count'),
+      menuKicker: this.root.querySelector('#menu-kicker'),
 
       compass: this.root.querySelector('#hud-compass'),
       compassBar: this.root.querySelector('#compass-bar'),
@@ -985,7 +998,6 @@ export class HudManager {
     }
 
     // Main Menu
-    setText('#menu-kicker', 'menu.kicker');
     setText('#menu-subtitle', 'menu.subtitle');
     setHtml('#menu-step-1', 'menu.step1');
     setHtml('#menu-step-2', 'menu.step2');
@@ -994,6 +1006,8 @@ export class HudManager {
     setText('#btn-menu-settings-label', 'menu.settings');
     setText('#btn-menu-controls-label', 'menu.controls');
     setText('#menu-bottom-hint', 'menu.bottomHint');
+    setText('#map-selector-title', 'map.selectorTitle');
+    this.syncMapUI(this.selectedMapId);
     this.updateMenuClock(this._lastVisualTime || 0);
 
     // Pause Overlay
@@ -1088,15 +1102,66 @@ export class HudManager {
     if (this.el?.hud) this.el.hud.classList.toggle('clean-mode', this._cleanMode);
   }
 
+  syncMapUI(mapId = DEFAULT_MAP_ID) {
+    const meta = getMapMeta(mapId);
+    this.selectedMapId = meta.id;
+    const idx = Math.max(0, MAP_CATALOG.findIndex((m) => m.id === meta.id));
+    if (this.el?.mapSelectorCount) {
+      this.el.mapSelectorCount.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(MAP_CATALOG.length).padStart(2, '0')}`;
+    }
+    if (this.el?.menuKicker) {
+      this.el.menuKicker.textContent = meta.id === 'helios_dam' ? t('menu.kicker') : `${t(meta.nameKey)} · ${meta.code}`;
+    }
+    const prefix = meta.id === 'helios_dam' ? 'menu' : `map.${meta.id.split('_')[0]}`;
+    const s1 = this.root.querySelector('#menu-step-1');
+    const s2 = this.root.querySelector('#menu-step-2');
+    const s3 = this.root.querySelector('#menu-step-3');
+    if (s1) s1.innerHTML = t(`${prefix}.step1`);
+    if (s2) s2.innerHTML = t(`${prefix}.step2`);
+    if (s3) s3.innerHTML = t(`${prefix}.step3`);
+    if (this.el?.menuMapGrid) {
+      this.el.menuMapGrid.innerHTML = MAP_CATALOG.map((m) => {
+        const active = m.id === meta.id;
+        return `<button type="button" class="map-card${active ? ' active' : ''}" data-map-id="${m.id}" style="--map-accent:${m.accentHex}" aria-pressed="${active}">
+          <div class="map-card-top">
+            <span class="map-card-code">${m.code}</span>
+            <span class="map-card-tag">${t(m.tagKey)}</span>
+          </div>
+          <div class="map-card-name">${t(m.nameKey)}</div>
+          <div class="map-card-desc">${t(m.descKey)}</div>
+          <div class="map-card-foot">
+            <span>${t(m.weatherKey)}</span>
+            <span>${t('map.guardsLabel', { count: m.guardCount })}</span>
+          </div>
+        </button>`;
+      }).join('');
+      this.el.menuMapGrid.querySelectorAll('.map-card').forEach((btn) => {
+        btn.addEventListener('mouseenter', () => this.handlers.onUiHover && this.handlers.onUiHover());
+        btn.addEventListener('click', () => {
+          this.handlers.onUiClick && this.handlers.onUiClick();
+          const nextId = btn.dataset.mapId;
+          if (nextId && nextId !== this.selectedMapId) {
+            this.selectedMapId = nextId;
+            this.syncMapUI(nextId);
+            this.handlers.onSelectMap && this.handlers.onSelectMap(nextId);
+          }
+        });
+      });
+    }
+    this.updateMenuClock(this._lastVisualTime || 0);
+  }
+
   updateMenuClock(visualTimeSeconds) {
     this._lastVisualTime = Number(visualTimeSeconds) || 0;
     if (!this.el.menuClock) return;
-    // HELIOS-07 unified world clock starting 02:17:00
+    // Unified world clock starting 02:17:00 with per-map weather & elevation readout
+    const meta = getMapMeta(this.selectedMapId);
     const baseSec = 2 * 3600 + 17 * 60 + Math.floor(this._lastVisualTime);
     const hh = String(Math.floor(baseSec / 3600) % 24).padStart(2, '0');
     const mm = String(Math.floor(baseSec / 60) % 60).padStart(2, '0');
     const ss = String(baseSec % 60).padStart(2, '0');
-    const text = `${hh}:${mm}:${ss} · ${t('menu.weather')} · EL. 1,472M`;
+    const weather = meta.id === 'helios_dam' ? t('menu.weather') : t(meta.weatherKey);
+    const text = `${hh}:${mm}:${ss} · ${weather} · ${meta.elevationText}`;
     if (this.el.menuClock.textContent !== text) {
       this.el.menuClock.textContent = text;
     }
@@ -1402,7 +1467,10 @@ export class HudManager {
       this.el.hudMission.classList.toggle('is-complete', objSum.stageCode === 'COMPLETE');
       this.el.hudMission.style.setProperty('--mission-accent', objSum.accentHex);
     }
-    if (this.el.missionStage) this.el.missionStage.textContent = `HELIOS-07 · ${objSum.stageCode}`;
+    const mapMeta = getMapMeta(this.selectedMapId);
+    const mapCodeShort = mapMeta.id === 'helios_dam' ? 'HELIOS-07' : mapMeta.code.split('·').pop().trim();
+    const mapPillPrefix = mapMeta.id === 'helios_dam' ? 'hud' : `map.${mapMeta.id.split('_')[0]}`;
+    if (this.el.missionStage) this.el.missionStage.textContent = `${mapCodeShort} · ${objSum.stageCode}`;
     this.el.objective.textContent = mission.getObjectiveText();
     for (const key of ['A', 'B']) {
       if (mission.breakers[key]) {
@@ -1416,12 +1484,12 @@ export class HudManager {
     this.el.pillA.classList.toggle('is-active', !missionStatus.doneA);
     this.el.pillA.classList.toggle('just-done', !isFrozen && missionStatus.doneA && this._breakerDoneAge.A < 1.25 && mission.elapsedTime > 0.05);
     this.el.pillA.classList.toggle('faded', this._breakerDoneAge.A > 4.0);
-    this.el.pillAText.textContent = missionStatus.doneA ? t('hud.pillADone') : t('hud.pillA');
+    this.el.pillAText.textContent = missionStatus.doneA ? t('hud.pillADone') : t(`${mapPillPrefix}.pillA`);
     this.el.pillB.classList.toggle('done', missionStatus.doneB);
     this.el.pillB.classList.toggle('is-active', !missionStatus.doneB);
     this.el.pillB.classList.toggle('just-done', !isFrozen && missionStatus.doneB && this._breakerDoneAge.B < 1.25 && mission.elapsedTime > 0.05);
     this.el.pillB.classList.toggle('faded', this._breakerDoneAge.B > 4.0);
-    this.el.pillBText.textContent = missionStatus.doneB ? t('hud.pillBDone') : t('hud.pillB');
+    this.el.pillBText.textContent = missionStatus.doneB ? t('hud.pillBDone') : t(`${mapPillPrefix}.pillB`);
     this.el.pillAlarm.classList.toggle('hidden', !mission.alarmActive);
 
     // Top-right Zone & Optional FPS (hidden by default unless toggled in Settings!)

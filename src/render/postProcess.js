@@ -262,6 +262,8 @@ export class CinemaPostProcess {
         uCameraPos: { value: new THREE.Vector3() },
         uAOStrength: { value: 0.92 },
         uFogStrength: { value: 1.0 },
+        uFogColorNear: { value: new THREE.Vector3(0.036, 0.074, 0.128) },
+        uFogColorFar: { value: new THREE.Vector3(0.115, 0.198, 0.302) },
       },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: `
@@ -272,6 +274,8 @@ export class CinemaPostProcess {
         uniform vec3 uCameraPos;
         uniform float uAOStrength;
         uniform float uFogStrength;
+        uniform vec3 uFogColorNear;
+        uniform vec3 uFogColorFar;
         varying vec2 vUv;
 
         void main() {
@@ -310,7 +314,7 @@ export class CinemaPostProcess {
                 vec3 rayDir = viewVec / dist;
                 vec3 moonDir = normalize(vec3(-0.32, 0.42, -0.85));
                 float scatter = pow(max(dot(rayDir, moonDir), 0.0), 5.0);
-                vec3 fogColor = mix(vec3(0.036, 0.074, 0.128), vec3(0.115, 0.198, 0.302), scatter * 0.78);
+                vec3 fogColor = mix(uFogColorNear, uFogColorFar, scatter * 0.78);
                 hdr = mix(hdr, fogColor, fogAmount);
               }
             }
@@ -498,6 +502,15 @@ export class CinemaPostProcess {
     this.worldAtmosMat.uniforms.uFogStrength.value = isLow ? 0.75 : 1.0;
     this.toneMapMat.uniforms.uBloomStrength.value = isLow ? 0.22 : 0.40;
     this.fxaaOutputMat.uniforms.uEnableFXAA.value = isLow ? 0.0 : 1.0;
+  }
+
+  setFogPalette(nearArr = null, farArr = null) {
+    if (Array.isArray(nearArr) && this.worldAtmosMat?.uniforms?.uFogColorNear) {
+      this.worldAtmosMat.uniforms.uFogColorNear.value.set(...nearArr);
+    }
+    if (Array.isArray(farArr) && this.worldAtmosMat?.uniforms?.uFogColorFar) {
+      this.worldAtmosMat.uniforms.uFogColorFar.value.set(...farArr);
+    }
   }
 
   setSize(width, height) {
