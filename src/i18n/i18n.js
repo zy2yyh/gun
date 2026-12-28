@@ -37,6 +37,7 @@ export const DICT = {
     'key.e': '交互 / 长按切断供电',
     'key.esc': '暂停行动',
     'key.space': '跳跃 · 鼠标环视瞄准',
+    'key.radar': '开关战术雷达小地图',
 
     // Main menu
     'menu.weather': '暴雨 7°C',
@@ -134,6 +135,9 @@ export const DICT = {
     'hud.extractReturn': '返回车厢继续撤离',
     'hud.extractDefault': '缆车撤离中',
     'hud.restoredToast': 'HUD 已恢复（按 H 隐藏界面）',
+    'hud.radarTitle': '厂区战术雷达',
+    'hud.radarShown': '战术雷达已开启（按 M 隐藏）',
+    'hud.radarHidden': '战术雷达已隐藏（按 M 开启）',
 
     // Mission objectives & door status
     'mission.victory': '撤离成功',
@@ -203,6 +207,7 @@ export const DICT = {
     'key.e': 'Interact / Hold to Cut Power',
     'key.esc': 'Pause Mission',
     'key.space': 'Jump · Mouse Look & Aim',
+    'key.radar': 'Toggle Tactical Sector Radar',
 
     // Main menu
     'menu.weather': 'STORM 7°C',
@@ -300,6 +305,9 @@ export const DICT = {
     'hud.extractReturn': 'RETURN TO CABIN TO RESUME',
     'hud.extractDefault': 'EXTRACTING',
     'hud.restoredToast': 'HUD Restored (Press H to hide)',
+    'hud.radarTitle': 'SECTOR 07 RADAR',
+    'hud.radarShown': 'Tactical Radar Enabled (Press M to hide)',
+    'hud.radarHidden': 'Tactical Radar Hidden (Press M to show)',
 
     // Mission objectives & door status
     'mission.victory': 'Extraction Complete',

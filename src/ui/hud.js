@@ -6,6 +6,7 @@
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
 import { t, getLang, setLang, onLangChange, translateZoneName } from '../i18n/i18n.js';
+import { TacticalRadarState, renderTacticalRadar } from './tacticalRadar.js';
 
 export function formatMissionClock(elapsedSeconds = 0) {
   const n = Number(elapsedSeconds);
@@ -358,6 +359,7 @@ export class HudManager {
     this._lastPauseMission = null;
     this._lastResultPayload = null;
     this._lastVisualTime = 0;
+    this.radarState = new TacticalRadarState();
 
     this._buildDom();
     this._buildCompassStrip();
@@ -424,6 +426,13 @@ export class HudManager {
         <div class="hud-top-right hud-peripheral">
           <div id="zone-indicator" class="zone-badge">${translateZoneName('检修隧道')}</div>
           <div id="hud-fps" class="fps-badge hidden">60 FPS</div>
+          <div id="hud-radar-wrap" class="radar-card">
+            <div class="radar-head">
+              <span id="hud-radar-title">SECTOR 07</span>
+              <span class="radar-key">[M]</span>
+            </div>
+            <canvas id="hud-radar-canvas" class="radar-canvas" width="148" height="148"></canvas>
+          </div>
         </div>
 
         <div id="extract-banner" class="extraction-banner hidden">
@@ -784,6 +793,9 @@ export class HudManager {
       audioCues: this.root.querySelector('#audio-cues'),
       zone: this.root.querySelector('#zone-indicator'),
       fps: this.root.querySelector('#hud-fps'),
+      radarWrap: this.root.querySelector('#hud-radar-wrap'),
+      radarTitle: this.root.querySelector('#hud-radar-title'),
+      radarCanvas: this.root.querySelector('#hud-radar-canvas'),
       extractionBanner: this.root.querySelector('#extract-banner'),
       extractionTitle: this.root.querySelector('#extraction-title'),
       extractionCountdown: this.root.querySelector('#extraction-countdown'),
@@ -1034,6 +1046,10 @@ export class HudManager {
             <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
             <span class="keybind-action">${t('key.space')}</span>
           </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">M</kbd></span>
+            <span class="keybind-action">${t('key.radar')}</span>
+          </div>
         </div>
         <div class="keymap-col">
           <div class="keymap-col-title">${t('controls.colCombat')}</div>
@@ -1061,6 +1077,7 @@ export class HudManager {
     if (this.el.pillAlarmText) this.el.pillAlarmText.textContent = t('hud.alarm');
     if (this.el.flashlightText) this.el.flashlightText.textContent = t('hud.flashlight');
     if (this.el.pointerHintText) this.el.pointerHintText.textContent = t('hud.pointerHint');
+    if (this.el.radarTitle) this.el.radarTitle.textContent = t('hud.radarTitle');
     this._lastStance = '';
     this._lastInteractText = '';
     this._syncFireMode();
@@ -1081,6 +1098,16 @@ export class HudManager {
     if (!this._photoModeHidden) {
       this.showToast(t('hud.restoredToast'), 1.4);
     }
+  }
+
+  toggleRadar() {
+    const on = this.radarState.toggle();
+    if (this.el.radarWrap) this.el.radarWrap.classList.toggle('hidden', !on);
+    this.showToast(on ? t('hud.radarShown') : t('hud.radarHidden'), 1.3);
+  }
+
+  pushRadarGunshotPing(worldPos) {
+    this.radarState.addGunshotPing(worldPos);
   }
 
   setCleanMode(enabled = false) {
@@ -1201,6 +1228,7 @@ export class HudManager {
     this._cleanMode = false;
     this._prevStepState = { A: false, B: false, door: false, recorder: false, winch: false };
     this._stepPulseTimer = 0;
+    this.radarState.reset();
     this.el.hud.classList.remove('low-hp', 'calm-state', 'ads-focus', 'photo-hidden', 'clean-mode');
     if (this.el.hpCard) {
       this.el.hpCard.classList.add('full-hp', 'is-full', 'tier-full');
@@ -1424,13 +1452,26 @@ export class HudManager {
     this.el.pillBText.textContent = missionStatus.doneB ? t('hud.pillBDone') : t('hud.pillB');
     this.el.pillAlarm.classList.toggle('hidden', !mission.alarmActive);
 
-    // Top-right Zone & Optional FPS (hidden by default unless toggled in Settings!)
+    // Top-right Zone, Optional FPS & Non-Wallhack Tactical Sector Radar ([M] toggle)
     this.el.zone.textContent = zoneName;
     if (this.settings.showFps) {
       this.el.fps.classList.remove('hidden');
       this.el.fps.textContent = `${fps} FPS`;
     } else {
       this.el.fps.classList.add('hidden');
+    }
+    this.radarState.update(dt);
+    if (this.el.radarWrap && this.el.radarCanvas) {
+      const showRadar = this.radarState.enabled && !isDeparture && !cleanState.hudHidden;
+      this.el.radarWrap.classList.toggle('hidden', !showRadar);
+      if (showRadar) {
+        renderTacticalRadar(this.el.radarCanvas, this.radarState, {
+          playerPos: player.position,
+          playerYaw: player.yaw,
+          objectives: state.radarObjectives || [],
+          alarmActive: Boolean(mission.alarmActive),
+        });
+      }
     }
 
     // Bottom-left Vitals (R24 + R36 commercial-FPS restraint: calm is-full at 100 HP, #EAB547 < 50%, #D94B45 < 25%!)

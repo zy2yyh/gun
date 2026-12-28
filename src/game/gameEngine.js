@@ -90,10 +90,12 @@ export class GameEngine {
         this._menuTargetParallaxX = (e.clientX / w - 0.5) * 2;
         this._menuTargetParallaxY = (e.clientY / h - 0.5) * 2;
       });
-      // M1.5 Photo-Mode clean UI toggle ('H' key during play hides/restores ALL HUD cleanly!)
+      // M1.5 Photo-Mode clean UI toggle ('H') & Tactical Sector Radar toggle ('M') during play!
       window.addEventListener('keydown', (e) => {
         if (e.code === 'KeyH' && !e.repeat && this.phase === 'playing') {
           this.hud?.togglePhotoMode();
+        } else if (e.code === 'KeyM' && !e.repeat && this.phase === 'playing') {
+          this.hud?.toggleRadar();
         }
       });
     }
@@ -527,6 +529,7 @@ export class GameEngine {
           occluded: shotOccluded,
           distance: shotDist,
         });
+        this.hud.pushRadarGunshotPing?.(entry.agent.position);
         this.renderer.spawnTracer(shot.origin, shot.endPoint, true);
         this.renderer.spawnEnemyMuzzleSmoke?.(entry.view.getMuzzleWorldPosition?.() || shot.origin);
         const ejectPose = entry.view.getEjectionPortWorldPose?.();
@@ -1074,6 +1077,10 @@ export class GameEngine {
 
     if (this.phase === 'playing' || this.phase === 'departure') {
       this.renderer.updateDynamicResolution(dt, this.loop.fps);
+      const radarObjectives = this.mission
+        .getActiveObjectiveIds()
+        .map((id) => this.levelData.interactables[id]?.position)
+        .filter(Boolean);
       this.hud.updateHud(dt, {
         mission: this.mission,
         player: this.player,
@@ -1082,6 +1089,7 @@ export class GameEngine {
         fps: this.loop.fps,
         interactHint: this.currentInteractHint,
         objectiveMarkers: this._buildObjectiveMarkers(),
+        radarObjectives,
         pointerLocked: this.input.pointerLocked,
         isDeparture: this.phase === 'departure',
         isFrozen: Boolean(this._benchConfig?.freeze),

@@ -2111,6 +2111,39 @@ html, body {
 .lang-btn.active{color:#EAB547}
 .lang-sep{color:rgba(132,145,158,.45);font-size:10px;user-select:none}
 
+/* Restrained Industrial Tactical Sector Radar (KeyM toggle) */
+.radar-card {
+  margin-top: 8px;
+  padding: 6px;
+  background: rgba(16, 21, 27, 0.78);
+  border: 1px solid rgba(132, 145, 158, 0.28);
+  border-top: 2px solid #EAB547;
+  backdrop-filter: blur(4px);
+}
+
+.radar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #84919E;
+}
+
+.radar-key {
+  color: #EAB547;
+}
+
+.radar-canvas {
+  display: block;
+  width: 148px;
+  height: 148px;
+  border: 1px solid rgba(132, 145, 158, 0.18);
+}
+
 .webgl-error-box {
   line-height: 1.7;
   color: #f4b7b4;
