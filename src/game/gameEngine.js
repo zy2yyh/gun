@@ -25,7 +25,16 @@ import {
   isPositionInControlRoom,
   isPositionInPumpHouse,
   isUnderMetalCanopy,
+  getWindGust,
 } from '../level/livingWorld.js';
+import { RigidBodyWorld } from '../physics/rigidBodyPhysics.js';
+import {
+  BALLISTIC_CONSTANTS,
+  computeBallisticTrajectoryOffset,
+  resolveWallPenetration,
+  computeRealisticRicochet,
+} from '../physics/ballisticPhysics.js';
+import { createRigidBodyPropsView } from '../render/physicsPropsView.js';
 import { PlayerController, detectFootstepSurface } from '../player/playerController.js';
 import { WeaponSystem } from '../weapon/weaponSystem.js';
 import { MissionSystem, MISSION_OUTCOME } from '../mission/missionSystem.js';
@@ -111,10 +120,16 @@ export class GameEngine {
       this.renderer.planarReflection.sharedUniforms
     );
 
-    // 3. Gameplay systems
+    // 3. Gameplay systems & Dynamic Rigid-Body Physics Props
     this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
     this.weapon = new WeaponSystem(GAME_CONFIG.weapon);
     this.mission = new MissionSystem(GAME_CONFIG.mission);
+    this.rigidWorld = new RigidBodyWorld();
+    this.rigidView = createRigidBodyPropsView(this.rigidWorld.bodies);
+    this.renderer.scene.add(this.rigidView.group);
+    if (this.levelHandles?.reflectionHideList) {
+      this.levelHandles.reflectionHideList.push(this.rigidView.group);
+    }
     this._unsubSignLang = onLangChange((lang) => {
       syncLevelSignLanguage(this.levelHandles, this.mission, lang);
     });
@@ -399,6 +414,8 @@ export class GameEngine {
     this.mission.reset();
     this.player.reset();
     this.weapon.reset();
+    this.rigidWorld?.reset();
+    this.rigidView?.sync(this.rigidWorld.bodies);
     this.audio.resetLoops();
     this.renderer.clearEffects();
     this.renderer.setFlashlightState(false, false);
@@ -481,6 +498,27 @@ export class GameEngine {
       const footSurf = this._detectPlayerFootSurface();
       this.audio.playFootstep(footSurf, this.player.sprinting || playerEvents.landedHard);
       this.levelHandles.livingWorld?.onPlayerFootstep(this.player.position, this.player.yaw);
+    }
+    if (playerEvents.fallDamage > 0 && !this.mission.damageImmune) {
+      this.player.applyDamage(playerEvents.fallDamage, null, false);
+      this.audio.playPlayerHit();
+    }
+
+    // 2b. Step interactive 3D Rigid-Body Props (player capsule push + gravity/bounce/friction/collisions!)
+    if (this.rigidWorld) {
+      const bumps = this.rigidWorld.pushFromPlayer(
+        this.player.position,
+        this.player.velocity,
+        GAME_CONFIG.player.radius,
+        this.player.getCapsuleHeight()
+      );
+      if (bumps.length > 0 && bumps[0].speed > 1.2) {
+        this.audio.playPropImpact?.(bumps[0].surface, Math.min(0.8, bumps[0].speed / 7.0));
+      }
+      const rbImpacts = this.rigidWorld.step(dt, this.collisionWorld);
+      for (let i = 0; i < Math.min(2, rbImpacts.length); i += 1) {
+        this.audio.playPropImpact?.(rbImpacts[i].surface, rbImpacts[i].intensity);
+      }
     }
 
     // 3. Player firing hitscan + muzzle wall-occlusion check
@@ -708,15 +746,38 @@ export class GameEngine {
       return;
     }
 
-    // Check alive enemy segmented hitboxes up to nearest wall distance
+    // Check dynamic 3D rigid-body physics props (drums, crates, jerry cans, traffic cones!)
+    const rigidHit = this.rigidWorld?.raycastBodies(eye, baseDir, wallDist) || null;
+    const rigidDist = rigidHit ? rigidHit.distance : wallDist;
+
+    // Check alive enemy segmented hitboxes up to nearest wall/rigid-body distance
     let bestEnemyHit = null;
     let bestEnemyEntry = null;
     for (const entry of this.enemies) {
-      const hit = entry.agent.raycastHit(eye, baseDir, wallDist);
+      const hit = entry.agent.raycastHit(eye, baseDir, rigidDist);
       if (hit && (!bestEnemyHit || hit.distance < bestEnemyHit.distance)) {
         bestEnemyHit = hit;
         bestEnemyEntry = entry;
       }
+    }
+
+    // If bullet hits an interactive rigid-body prop before any enemy or wall: transfer real momentum + off-center torque!
+    if (rigidHit && !bestEnemyHit) {
+      const traj = computeBallisticTrajectoryOffset(rigidHit.distance, getWindGust(this.visualTime));
+      const impulseMag = BALLISTIC_CONSTANTS.bulletMassKg * traj.remainingVelocity * BALLISTIC_CONSTANTS.propImpulseMultiplier;
+      this.rigidWorld.applyImpulseAtPoint(
+        rigidHit.body,
+        {
+          x: baseDir.x * impulseMag,
+          y: baseDir.y * impulseMag + Math.min(4.2, impulseMag * 0.22),
+          z: baseDir.z * impulseMag,
+        },
+        rigidHit.point
+      );
+      this.renderer.spawnTracer(muzzleWorld, rigidHit.point, false, this.player.position.y);
+      this.renderer.spawnImpact(rigidHit.point, rigidHit.normal, false, rigidHit.surface, this.player.position.y + 0.03);
+      this.audio.playPropImpact?.(rigidHit.surface, 0.9);
+      return;
     }
 
     // Also verify clear line from muzzle to hit point so corners right at the muzzle still block shots
@@ -783,8 +844,58 @@ export class GameEngine {
       }
     } else if (wallHit) {
       handleWorldBulletHit(wallHit);
+      const traj = computeBallisticTrajectoryOffset(wallHit.distance, getWindGust(this.visualTime));
+      // Grazing-angle specular ricochet tracer & metallic whine SFX!
+      const rico = computeRealisticRicochet(baseDir, wallHit.normal, wallHit.surface);
+      if (rico.ricocheted) {
+        const rEnd = {
+          x: wallHit.point.x + rico.direction.x * 16,
+          y: wallHit.point.y + rico.direction.y * 16,
+          z: wallHit.point.z + rico.direction.z * 16,
+        };
+        this.renderer.spawnTracer(wallHit.point, rEnd, false, this.player.position.y);
+        this.audio.playRicochetWhine?.();
+      } else {
+        // Thin-material terminal wall penetration (glass/metal/railing/thin cover wallbangs!)
+        const pen = resolveWallPenetration(this.collisionWorld, wallHit, baseDir, traj.energyRatio);
+        if (pen.penetrated) {
+          const exitWall = this.collisionWorld.raycast(pen.exitPoint, baseDir, 24, 'bullets');
+          const exitDist = exitWall ? exitWall.distance : 24;
+          let penEnemyHit = null;
+          let penEnemyEntry = null;
+          for (const entry of this.enemies) {
+            const h = entry.agent.raycastHit(pen.exitPoint, baseDir, exitDist);
+            if (h && (!penEnemyHit || h.distance < penEnemyHit.distance)) {
+              penEnemyHit = h;
+              penEnemyEntry = entry;
+            }
+          }
+          if (penEnemyHit) {
+            const penDmg = Math.max(1, Math.round(this.weapon.getDamageForPart(penEnemyHit.part) * pen.damageScale));
+            const dmgRes = penEnemyHit.enemy.takeDamage(penDmg, this.player.position, baseDir, penEnemyHit.part);
+            this.weapon.recordHit(dmgRes.killed);
+            const isHead = penEnemyHit.part === 'head';
+            this.hud.triggerHitmarker(isHead, Boolean(dmgRes.killed));
+            this.audio.playHit(isHead, dmgRes.killed);
+            penEnemyEntry?.view.addWound?.(penEnemyHit.point, penEnemyHit.normal, penEnemyHit.part, baseDir);
+            this.renderer.spawnTracer(pen.exitPoint, penEnemyHit.point, false, this.player.position.y);
+            if (dmgRes.killed) {
+              this.hud.showToast(isHead ? t('toast.killHead') : t('toast.killBody'), 1.4);
+            }
+          } else if (exitWall) {
+            this.renderer.spawnTracer(pen.exitPoint, exitWall.point, false, this.player.position.y);
+          }
+        }
+      }
     } else {
-      this.renderer.spawnTracer(muzzleWorld, targetPoint, false, this.player.position.y);
+      const wind = getWindGust(this.visualTime);
+      const traj = computeBallisticTrajectoryOffset(80, { x: wind.dirX * wind.strength * 4, z: wind.dirZ * wind.strength * 4 });
+      const droppedEnd = {
+        x: targetPoint.x + traj.driftX,
+        y: targetPoint.y - traj.dropY,
+        z: targetPoint.z + traj.driftZ,
+      };
+      this.renderer.spawnTracer(muzzleWorld, droppedEnd, false, this.player.position.y);
     }
   }
 
@@ -998,6 +1109,9 @@ export class GameEngine {
 
     for (const entry of this.enemies) {
       entry.view.sync(this.visualTime, isFrozen);
+    }
+    if (this.rigidView && this.rigidWorld) {
+      this.rigidView.sync(this.rigidWorld.bodies);
     }
 
     if (this.phase === 'menu') {

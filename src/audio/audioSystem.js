@@ -2423,8 +2423,31 @@ export class AudioSystem {
   playReloadComplete() {
     this.onVisualCue(t('cue.reloadDone'), false);
     this._beep(640, 0.055, 0.11, 'triangle');
-    const t = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
-    this._reloadTimers.push(t);
+    const timer = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
+    this._reloadTimers.push(timer);
+  }
+
+  playRicochetWhine() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const startHz = 2100 + Math.random() * 900;
+    this._tone('sine', startHz, startHz * 0.36, 0.11, 0.16, now, 0.002);
+    this._tone('triangle', startHz * 1.35, startHz * 0.52, 0.05, 0.12, now + 0.01, 0.002);
+  }
+
+  playPropImpact(surface = 'metal', intensity = 0.6) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const g = Math.max(0.03, Math.min(0.24, intensity * 0.20));
+    if (surface === 'metal') {
+      this._tone('triangle', 340 + Math.random() * 90, 145, g, 0.16, now);
+      this._tone('sine', 780 + Math.random() * 140, 520, g * 0.55, 0.12, now + 0.005);
+    } else if (surface === 'wood') {
+      this._noise('lowpass', 620, 0.8, g * 1.1, 0.09, now);
+      this._tone('sine', 180, 95, g * 0.7, 0.08, now);
+    } else {
+      this._noise('bandpass', 1200, 1.5, g * 0.7, 0.06, now);
+    }
   }
 
   playGlassShatter(mode = 'shatter') {

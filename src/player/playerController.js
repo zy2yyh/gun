@@ -1,6 +1,7 @@
 // First-person player controller with capsule collision, sprint/crouch/jump, low-ceiling guard, and damage feedback.
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
+import { getSurfacePhysics, computeRealisticFallImpact } from '../physics/ballisticPhysics.js';
 
 // Pure headless surface-material detector for surface-aware footstep acoustics:
 // - 'water': East sunken drainage channel standing water
@@ -135,6 +136,7 @@ export class PlayerController {
     const events = {
       jumped: false,
       landedHard: false,
+      fallDamage: 0,
       standBlocked: false,
       footstep: false,
     };
@@ -182,11 +184,13 @@ export class PlayerController {
       !input.fireHeld;
     this.sprinting = wantsSprint;
 
-    let targetSpeed = this.config.walkSpeed;
+    const surface = detectFootstepSurface(this.position);
+    const surfPhys = getSurfacePhysics(surface);
+    let targetSpeed = this.config.walkSpeed * surfPhys.speedScale;
     if (this.crouched) {
-      targetSpeed = this.config.crouchSpeed;
+      targetSpeed = this.config.crouchSpeed * surfPhys.speedScale;
     } else if (this.sprinting) {
-      targetSpeed = this.config.sprintSpeed;
+      targetSpeed = this.config.sprintSpeed * surfPhys.speedScale;
     }
 
     // World XZ movement vectors from yaw (yaw=0 -> forward = (0, -1), right = (1, 0))
@@ -198,22 +202,22 @@ export class PlayerController {
     const wishX = (fwdX * moveForward + rightX * moveRight) * targetSpeed;
     const wishZ = (fwdZ * moveForward + rightZ * moveRight) * targetSpeed;
 
-    const accel = this.grounded ? this.config.groundAccel : this.config.airAccel;
+    const accel = (this.grounded ? this.config.groundAccel * surfPhys.accelScale : this.config.airAccel);
     const blend = Math.min(1, accel * dt);
     if (inputLen > 0.01) {
       this.velocity.x += (wishX - this.velocity.x) * blend;
       this.velocity.z += (wishZ - this.velocity.z) * blend;
     } else if (this.grounded) {
-      const decel = Math.min(1, this.config.friction * dt);
+      const decel = Math.min(1, surfPhys.friction * dt);
       this.velocity.x *= 1 - decel;
       this.velocity.z *= 1 - decel;
       if (Math.abs(this.velocity.x) < 0.01) this.velocity.x = 0;
       if (Math.abs(this.velocity.z) < 0.01) this.velocity.z = 0;
     }
 
-    // 4. Jump
+    // 4. Jump (water depth damps takeoff impulse slightly)
     if (input.jumpPressed && this.grounded) {
-      this.velocity.y = this.config.jumpSpeed;
+      this.velocity.y = this.config.jumpSpeed * surfPhys.jumpScale;
       this.grounded = false;
       events.jumped = true;
     }
@@ -235,12 +239,15 @@ export class PlayerController {
 
     const bobScale = settings?.cameraBob ?? 1.0;
     if (!this._prevGrounded && this.grounded) {
-      if (this._airPeakFallSpeed > 3.0) {
-        const dropForce = Math.min(0.95, (this._airPeakFallSpeed - 2.4) * 0.16);
-        this._landingDipVel = -dropForce * bobScale;
-        if (this._airPeakFallSpeed > 4.2) {
-          events.landedHard = true;
-        }
+      const impact = computeRealisticFallImpact(this._airPeakFallSpeed);
+      if (impact.cameraImpulse > 0) {
+        this._landingDipVel = -impact.cameraImpulse * bobScale;
+      }
+      if (impact.heavy) {
+        events.landedHard = true;
+      }
+      if (impact.damage > 0) {
+        events.fallDamage = impact.damage;
       }
       this._airPeakFallSpeed = 0;
     } else if (this.grounded) {
