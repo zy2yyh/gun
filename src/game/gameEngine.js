@@ -310,8 +310,13 @@ export class GameEngine {
   }
 
   _initEnemies() {
-    for (let i = 0; i < this.levelData.enemies.length; i += 1) {
-      const def = this.levelData.enemies[i];
+    this.reinforcementsSpawned = false;
+    const allDefs = [
+      ...this.levelData.enemies,
+      ...(this.levelData.reinforcementEnemies || []),
+    ];
+    for (let i = 0; i < allDefs.length; i += 1) {
+      const def = allDefs[i];
       const agent = new EnemyAgent(def, GAME_CONFIG.enemy, 101 + i * 37);
       const view = new EnemyView(agent);
       this.renderer.scene.add(view.root);
@@ -418,6 +423,7 @@ export class GameEngine {
     }
 
     // Reset existing enemies in place (guaranteed zero duplicate spawns & cleared wounds/blood pools across restarts)
+    this.reinforcementsSpawned = false;
     for (const entry of this.enemies) {
       entry.agent.reset();
       entry.view.clearWounds?.();
@@ -495,10 +501,16 @@ export class GameEngine {
     // 4. Interaction checks (breakers hold E, recorder tap E, winch tap E, locked door prompt)
     this._updateInteractions(dt, inputState);
 
-    // 5. Enemies FSM update & counter-fire
+    // 5. Enemies FSM update, tactical cover coordination & counter-fire
     const playerAlive = this.player.hp > 0;
     const playerEye = this.player.getEyePosition();
     const playerLookDir = this.player.getLookDirection();
+    const occupiedCoverIds = new Set();
+    for (const entry of this.enemies) {
+      if (entry.agent.isAlive() && entry.agent.claimedCoverId) {
+        occupiedCoverIds.add(entry.agent.claimedCoverId);
+      }
+    }
     for (const entry of this.enemies) {
       const eEvents = entry.agent.update(dt, {
         playerPos: this.player.position,
@@ -509,6 +521,8 @@ export class GameEngine {
         collisionWorld: this.collisionWorld,
         playerFlashlightOn: this.weapon.flashlightOn,
         playerLookDir,
+        coverSpots: this.levelData.coverSpots,
+        occupiedCoverIds,
       });
 
       if (eEvents.bloodDrop) {
@@ -898,8 +912,19 @@ export class GameEngine {
       this.audio.playRecorderPickup();
       this.hud.showToast(t('toast.recorderTaken'), 3.0);
     } else if (ev.type === 'alarm_triggered') {
+      let deployedCount = 0;
       for (const entry of this.enemies) {
-        entry.agent.notifyAlarm();
+        if (entry.agent.isReinforcement) {
+          if (!this.reinforcementsSpawned && entry.agent.activateReinforcement()) {
+            deployedCount += 1;
+          }
+        } else {
+          entry.agent.notifyAlarm();
+        }
+      }
+      if (deployedCount > 0) {
+        this.reinforcementsSpawned = true;
+        this.hud.pushAudioCue(t('cue.reinforcements'), true);
       }
     } else if (ev.type === 'winch_started') {
       this.audio.playWinchStart();
@@ -1145,7 +1170,9 @@ export class GameEngine {
         elapsedTime: this.mission.elapsedTime,
         objectiveText: this.mission.getObjectiveText(),
       },
-      enemyCount: this.enemies.length,
+      enemyCount: this.enemies.filter((e) => e.agent.active !== false).length,
+      totalEnemySlots: this.enemies.length,
+      reinforcementsSpawned: Boolean(this.reinforcementsSpawned),
       enemies: this.enemies.map((e) => ({
         id: e.agent.id,
         hp: e.agent.hp,

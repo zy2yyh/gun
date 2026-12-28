@@ -646,18 +646,19 @@ export function createLevelData() {
     maxZ: -6.2,
   };
 
-  // M1 spawns 1 counter-attacking enemy in front of Central Control Room courtyard.
-  // Data structure is an array so M2 can seamlessly populate all 8+2 enemies & waypoints.
+  // M2 Full Patrol Roster: 8 initial guards (2 Courtyard, 2 Zone A, 2 Zone B, 2 Dam Crest).
+  // Index 0 preserves exact Courtyard Guard 1 spawn & patrol for deterministic close-up camera & test compatibility.
   const enemies = [
     {
       id: 'guard_courtyard_1',
+      zone: 'courtyard',
       spawn: { x: -5.5, y: 4.0, z: -5.5 },
       yaw: 0, // facing south (+Z) toward approach routes
       patrolWaypoints: [
         { x: -7.5, y: 4.0, z: -5.5 },
         { x: 7.5, y: 4.0, z: -5.5 },
       ],
-      alarmDestination: { x: 0, y: 10.0, z: -41.5 }, // moves toward north climb/extraction route on alarm
+      alarmDestination: { x: 0, y: 10.0, z: -41.5 },
       alarmWaypoints: [
         { x: -24.2, y: 4.0, z: -18.0 },
         { x: -24.2, y: 7.0, z: -30.0 },
@@ -665,6 +666,211 @@ export function createLevelData() {
         { x: -8.0, y: 10.0, z: -42.5 },
       ],
     },
+    {
+      id: 'guard_courtyard_2',
+      zone: 'courtyard',
+      spawn: { x: 13.5, y: 4.0, z: -7.5 },
+      yaw: -0.45,
+      patrolWaypoints: [
+        { x: 13.5, y: 4.0, z: -7.5 },
+        { x: 13.5, y: 4.0, z: -18.5 },
+        { x: 5.5, y: 4.0, z: -6.0 },
+      ],
+      alarmDestination: { x: 8.5, y: 10.0, z: -42.5 },
+      alarmWaypoints: [
+        { x: 24.4, y: 4.0, z: -18.0 },
+        { x: 24.4, y: 7.0, z: -30.0 },
+        { x: 24.4, y: 10.0, z: -41.5 },
+        { x: 8.5, y: 10.0, z: -42.5 },
+      ],
+    },
+    {
+      id: 'guard_zoneA_1',
+      zone: 'zoneA',
+      spawn: { x: -46.5, y: 4.0, z: 7.2 },
+      yaw: 0.25,
+      patrolWaypoints: [
+        { x: -46.5, y: 4.0, z: 7.2 },
+        { x: -46.5, y: 4.0, z: 13.5 },
+        { x: -36.0, y: 4.0, z: 7.2 },
+      ],
+      alarmDestination: { x: -11.0, y: 10.0, z: -42.5 },
+      alarmWaypoints: [
+        { x: -34.0, y: 4.0, z: -2.5 },
+        { x: -24.4, y: 4.0, z: -18.0 },
+        { x: -24.4, y: 7.0, z: -30.0 },
+        { x: -24.4, y: 10.0, z: -41.5 },
+        { x: -11.0, y: 10.0, z: -42.5 },
+      ],
+    },
+    {
+      id: 'guard_zoneA_2',
+      zone: 'zoneA',
+      spawn: { x: -37.5, y: 4.0, z: -1.5 },
+      yaw: -1.1,
+      patrolWaypoints: [
+        { x: -37.5, y: 4.0, z: -1.5 },
+        { x: -42.0, y: 4.0, z: -7.2 },
+        { x: -35.0, y: 4.0, z: 4.5 },
+      ],
+      alarmDestination: { x: -5.5, y: 10.0, z: -42.8 },
+      alarmWaypoints: [
+        { x: -26.5, y: 4.0, z: -14.0 },
+        { x: -24.4, y: 4.0, z: -21.0 },
+        { x: -24.4, y: 7.0, z: -30.0 },
+        { x: -24.4, y: 10.0, z: -41.5 },
+        { x: -5.5, y: 10.0, z: -42.8 },
+      ],
+    },
+    {
+      id: 'guard_zoneB_1',
+      zone: 'zoneB',
+      spawn: { x: 46.5, y: 0.0, z: 6.2 },
+      yaw: -0.3,
+      patrolWaypoints: [
+        { x: 46.5, y: 0.0, z: 6.2 },
+        { x: 46.5, y: 0.0, z: 10.8 },
+        { x: 37.5, y: 0.0, z: 5.0 },
+      ],
+      alarmDestination: { x: 10.5, y: 10.0, z: -42.5 },
+      alarmWaypoints: [
+        { x: 33.0, y: 0.0, z: -2.5 },
+        { x: 18.0, y: 4.0, z: -2.5 },
+        { x: 24.4, y: 4.0, z: -16.0 },
+        { x: 24.4, y: 7.0, z: -30.0 },
+        { x: 24.4, y: 10.0, z: -41.5 },
+        { x: 10.5, y: 10.0, z: -42.5 },
+      ],
+    },
+    {
+      id: 'guard_zoneB_2',
+      zone: 'zoneB',
+      spawn: { x: 41.5, y: 0.0, z: -4.0 },
+      yaw: 1.5,
+      patrolWaypoints: [
+        { x: 41.5, y: 0.0, z: -4.0 },
+        { x: 35.5, y: 0.0, z: -1.0 },
+        { x: 42.0, y: 0.0, z: -7.5 },
+      ],
+      alarmDestination: { x: 5.5, y: 10.0, z: -42.8 },
+      alarmWaypoints: [
+        { x: 30.0, y: 0.6, z: -2.5 },
+        { x: 18.0, y: 4.0, z: -2.5 },
+        { x: 24.4, y: 4.0, z: -18.0 },
+        { x: 24.4, y: 7.0, z: -30.0 },
+        { x: 24.4, y: 10.0, z: -41.5 },
+        { x: 5.5, y: 10.0, z: -42.8 },
+      ],
+    },
+    {
+      id: 'guard_dam_1',
+      zone: 'damCrest',
+      spawn: { x: -18.5, y: 10.0, z: -46.2 },
+      yaw: Math.PI / 2,
+      patrolWaypoints: [
+        { x: -18.5, y: 10.0, z: -46.2 },
+        { x: -8.0, y: 10.0, z: -46.2 },
+        { x: -18.5, y: 10.0, z: -40.8 },
+      ],
+      alarmDestination: { x: -6.5, y: 10.0, z: -43.5 },
+      alarmWaypoints: [
+        { x: -10.0, y: 10.0, z: -44.0 },
+        { x: -5.2, y: 10.0, z: -42.5 },
+      ],
+    },
+    {
+      id: 'guard_dam_2',
+      zone: 'damCrest',
+      spawn: { x: 18.5, y: 10.0, z: -46.2 },
+      yaw: -Math.PI / 2,
+      patrolWaypoints: [
+        { x: 18.5, y: 10.0, z: -46.2 },
+        { x: 8.0, y: 10.0, z: -46.2 },
+        { x: 18.5, y: 10.0, z: -40.8 },
+      ],
+      alarmDestination: { x: 6.5, y: 10.0, z: -43.5 },
+      alarmWaypoints: [
+        { x: 10.0, y: 10.0, z: -44.0 },
+        { x: 5.2, y: 10.0, z: -42.5 },
+      ],
+    },
+  ];
+
+  // M2 Alarm Reinforcements (2 guards entering from far perimeter guardhouse roads after recorder pickup; never pop in front of player!)
+  const reinforcementEnemies = [
+    {
+      id: 'reinf_west_1',
+      zone: 'zoneA',
+      isReinforcement: true,
+      spawn: { x: -55.0, y: 4.0, z: -7.0 },
+      yaw: Math.PI / 2,
+      patrolWaypoints: [
+        { x: -44.0, y: 4.0, z: -7.0 },
+        { x: -34.0, y: 4.0, z: -2.5 },
+        { x: -24.4, y: 4.0, z: -18.0 },
+        { x: -24.4, y: 7.0, z: -30.0 },
+        { x: -24.4, y: 10.0, z: -41.5 },
+        { x: -9.0, y: 10.0, z: -43.0 },
+      ],
+      alarmWaypoints: [
+        { x: -44.0, y: 4.0, z: -7.0 },
+        { x: -34.0, y: 4.0, z: -2.5 },
+        { x: -24.4, y: 4.0, z: -18.0 },
+        { x: -24.4, y: 7.0, z: -30.0 },
+        { x: -24.4, y: 10.0, z: -41.5 },
+        { x: -9.0, y: 10.0, z: -43.0 },
+      ],
+    },
+    {
+      id: 'reinf_east_1',
+      zone: 'zoneB',
+      isReinforcement: true,
+      spawn: { x: 55.5, y: 0.0, z: -1.5 },
+      yaw: -Math.PI / 2,
+      patrolWaypoints: [
+        { x: 43.0, y: 0.0, z: -2.0 },
+        { x: 32.0, y: 0.0, z: -2.5 },
+        { x: 18.0, y: 4.0, z: -2.5 },
+        { x: 24.4, y: 4.0, z: -18.0 },
+        { x: 24.4, y: 7.0, z: -30.0 },
+        { x: 24.4, y: 10.0, z: -41.5 },
+        { x: 9.0, y: 10.0, z: -43.0 },
+      ],
+      alarmWaypoints: [
+        { x: 43.0, y: 0.0, z: -2.0 },
+        { x: 32.0, y: 0.0, z: -2.5 },
+        { x: 18.0, y: 4.0, z: -2.5 },
+        { x: 24.4, y: 4.0, z: -18.0 },
+        { x: 24.4, y: 7.0, z: -30.0 },
+        { x: 24.4, y: 10.0, z: -41.5 },
+        { x: 9.0, y: 10.0, z: -43.0 },
+      ],
+    },
+  ];
+
+  // Tactical cover anchors used by EnemyAgent cover-seeking AI when taking fire (gun.md §5)
+  const coverSpots = [
+    // Courtyard covers (Y = 4)
+    { id: 'cs_court_c1_n', x: 0.0, y: 4.0, z: -3.5, zone: 'courtyard' },
+    { id: 'cs_court_w1_n', x: -12.5, y: 4.0, z: -5.0, zone: 'courtyard' },
+    { id: 'cs_court_w2_n', x: -23.0, y: 4.0, z: -5.5, zone: 'courtyard' },
+    { id: 'cs_court_e1_n', x: 12.5, y: 4.0, z: -5.0, zone: 'courtyard' },
+    { id: 'cs_court_nw', x: -16.5, y: 4.0, z: -16.2, zone: 'courtyard' },
+    { id: 'cs_court_ne', x: 16.5, y: 4.0, z: -16.2, zone: 'courtyard' },
+    // Zone A covers (Y = 4)
+    { id: 'cs_zoneA_mid_n', x: -42.0, y: 4.0, z: -0.2, zone: 'zoneA' },
+    { id: 'cs_zoneA_mid_s', x: -42.0, y: 4.0, z: 3.2, zone: 'zoneA' },
+    { id: 'cs_zoneA_ne', x: -36.5, y: 4.0, z: -6.7, zone: 'zoneA' },
+    { id: 'cs_zoneA_tf1', x: -52.5, y: 4.0, z: 7.5, zone: 'zoneA' },
+    // Zone B covers (Y = 0)
+    { id: 'cs_zoneB_mid_n', x: 41.5, y: 0.0, z: -1.2, zone: 'zoneB' },
+    { id: 'cs_zoneB_mid_s', x: 41.5, y: 0.0, z: 2.2, zone: 'zoneB' },
+    { id: 'cs_zoneB_nw', x: 36.5, y: 0.0, z: -7.2, zone: 'zoneB' },
+    { id: 'cs_zoneB_pump', x: 42.5, y: 0.0, z: 5.0, zone: 'zoneB' },
+    // Dam Crest covers (Y = 10)
+    { id: 'cs_dam_w', x: -15.0, y: 10.0, z: -44.6, zone: 'damCrest' },
+    { id: 'cs_dam_e', x: 15.0, y: 10.0, z: -44.6, zone: 'damCrest' },
+    { id: 'cs_dam_c', x: 0.0, y: 10.0, z: -42.4, zone: 'damCrest' },
   ];
 
   // Zone names for HUD top-right location readout
@@ -699,6 +905,8 @@ export function createLevelData() {
     extractionZone,
     doorTriggerZone,
     enemies,
+    reinforcementEnemies,
+    coverSpots,
     zones,
   };
 }

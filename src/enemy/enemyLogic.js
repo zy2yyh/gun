@@ -64,6 +64,33 @@ export const HIT_FLINCH_DURATION = 0.22;
 export const ALERT_TRANSITION_DURATION = 0.35;
 export const LOW_HP_STAGGER_DURATION = 0.18;
 
+// Pure deterministic M2 tactical cover-selection solver (gun.md §5: "受击时尝试移动到附近空闲掩体").
+// Picks the nearest unoccupied cover anchor on the same elevation band (within maxDist) while avoiding
+// spots closer to the attacker than the guard's own position when alternatives exist.
+export function findNearestFreeCover(enemyPos, coverSpots = [], occupiedIds = null, attackerPos = null, maxDist = 14.0) {
+  if (!enemyPos || !Array.isArray(coverSpots) || coverSpots.length === 0) return null;
+  let best = null;
+  let bestScore = Infinity;
+  for (let i = 0; i < coverSpots.length; i += 1) {
+    const spot = coverSpots[i];
+    if (!spot) continue;
+    if (occupiedIds && occupiedIds.has(spot.id)) continue;
+    if (Math.abs((spot.y ?? enemyPos.y) - enemyPos.y) > 1.35) continue;
+    const dist = Math.hypot(spot.x - enemyPos.x, spot.z - enemyPos.z);
+    if (dist > maxDist || dist < 0.85) continue;
+    let score = dist;
+    if (attackerPos) {
+      const attackerDist = Math.hypot(spot.x - attackerPos.x, spot.z - attackerPos.z);
+      if (attackerDist < 3.0) score += 6.0;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = spot;
+    }
+  }
+  return best;
+}
+
 // Pure deterministic R17 dynamic wind/stride PRC-152 whip-antenna flex solver (strictly 0 when frozen === true!)
 export function computeEnemyAntennaFlex(time = 0, moveSpeed = 0, windSpeed = 0.5, frozen = false) {
   if (frozen) return { pitchRad: 0, rollRad: 0, tipBend: 0 };
@@ -292,6 +319,8 @@ export class EnemyAgent {
 
   reset() {
     this.rng = createSeededRng(GAME_CONFIG.seed + this.seedOffset);
+    this.isReinforcement = Boolean(this.def.isReinforcement);
+    this.active = !this.isReinforcement;
     this.position = { ...this.def.spawn };
     this.velocity = { x: 0, y: 0, z: 0 };
     this.yaw = this.def.yaw ?? 0;
@@ -307,6 +336,15 @@ export class EnemyAgent {
     this.sightDelayTimer = 0;
     this.hasSeenPlayerInEngagement = false;
     this.searchTimer = 0;
+
+    // Tactical cover-seeking & obstacle-steering state (M2)
+    this.needsCover = false;
+    this.coverRetargetCooldown = 0;
+    this.coverTarget = null;
+    this.claimedCoverId = null;
+    this._stuckTimer = 0;
+    this._avoidTimer = 0;
+    this._avoidSign = (this.seedOffset % 2 === 0 ? 1 : -1);
 
     // Tactical 2-to-4 round burst controller
     this.burstShotsRemaining = 0;
@@ -332,8 +370,23 @@ export class EnemyAgent {
     this.bloodDropTimer = 0.35;
   }
 
+  activateReinforcement() {
+    if (!this.isReinforcement || this.active) return false;
+    this.active = true;
+    this.alarmActive = true;
+    this.state = ENEMY_STATE.PATROL;
+    this.position = { ...this.def.spawn };
+    this.yaw = this.def.yaw ?? 0;
+    this.hp = this.config.maxHp;
+    if (this.def.alarmWaypoints && this.def.alarmWaypoints.length > 0) {
+      this.patrolWaypoints = this.def.alarmWaypoints.map((p) => ({ ...p }));
+      this.waypointIndex = 0;
+    }
+    return true;
+  }
+
   isAlive() {
-    return this.state !== ENEMY_STATE.DEAD && this.hp > 0;
+    return this.active !== false && this.state !== ENEMY_STATE.DEAD && this.hp > 0;
   }
 
   getEyePosition() {
@@ -442,6 +495,9 @@ export class EnemyAgent {
       this.hitFlinchTimer = 0;
       this.lowHpStaggerTimer = 0;
       this.alertTransitionTimer = 0;
+      this.needsCover = false;
+      this.coverTarget = null;
+      this.claimedCoverId = null;
       let impulseDir = hitDir;
       if (!impulseDir && attackerPos) {
         impulseDir = {
@@ -471,6 +527,12 @@ export class EnemyAgent {
       };
     } else {
       this.hitFlinchDir = { x: -Math.sin(this.yaw), y: 0, z: -Math.cos(this.yaw) };
+    }
+
+    // M2 Tactical AI: taking fire triggers repositioning toward nearest free cover spot (gun.md §5)
+    if (this.coverRetargetCooldown <= 0) {
+      this.needsCover = true;
+      this.coverRetargetCooldown = 3.2;
     }
 
     // Alert enemy toward the source of fire when shot (without granting wallhack if out of sight)
@@ -543,6 +605,8 @@ export class EnemyAgent {
       collisionWorld,
       playerFlashlightOn = false,
       playerLookDir = null,
+      coverSpots = null,
+      occupiedCoverIds = null,
     }
   ) {
     const events = {
@@ -551,12 +615,18 @@ export class EnemyAgent {
       bloodDrop: null,
     };
 
+    if (this.active === false) {
+      return events;
+    }
+
     if (this.muzzleFlashTimer > 0) this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
     if (this.fireRecoilTimer > 0) this.fireRecoilTimer = Math.max(0, this.fireRecoilTimer - dt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     if (this.hitFlinchTimer > 0) this.hitFlinchTimer = Math.max(0, this.hitFlinchTimer - dt);
     if (this.lowHpStaggerTimer > 0) this.lowHpStaggerTimer = Math.max(0, this.lowHpStaggerTimer - dt);
     if (this.alertTransitionTimer > 0) this.alertTransitionTimer = Math.max(0, this.alertTransitionTimer - dt);
+    if (this.coverRetargetCooldown > 0) this.coverRetargetCooldown = Math.max(0, this.coverRetargetCooldown - dt);
+    if (this._avoidTimer > 0) this._avoidTimer = Math.max(0, this._avoidTimer - dt);
 
     if (!this.isAlive()) {
       this.combatTargetDist = null;
@@ -585,11 +655,32 @@ export class EnemyAgent {
       this.searchTimer = this.config.searchDuration;
     }
 
+    // Resolve tactical cover claim when damaged in COMBAT or INVESTIGATE
+    if (this.needsCover && coverSpots && (this.state === ENEMY_STATE.COMBAT || this.state === ENEMY_STATE.INVESTIGATE)) {
+      this.needsCover = false;
+      if (occupiedCoverIds && this.claimedCoverId) {
+        occupiedCoverIds.delete(this.claimedCoverId);
+      }
+      const spot = findNearestFreeCover(this.position, coverSpots, occupiedCoverIds, playerPos);
+      if (spot) {
+        this.coverTarget = { x: spot.x, y: spot.y, z: spot.z };
+        this.claimedCoverId = spot.id;
+        if (occupiedCoverIds) occupiedCoverIds.add(spot.id);
+      }
+    }
+
     if (this.state === ENEMY_STATE.COMBAT) {
       this.combatTargetDist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
-      this._facePoint(playerPos, dt, 9.0);
-      this.velocity.x = 0;
-      this.velocity.z = 0;
+      if (this.coverTarget) {
+        const arrivedCover = this._moveToward(this.coverTarget, this.config.moveSpeedAlert, dt, collisionWorld, false);
+        if (arrivedCover) {
+          this.coverTarget = null;
+        }
+      } else {
+        this.velocity.x = 0;
+        this.velocity.z = 0;
+      }
+      this._facePoint(playerPos, dt, 10.5);
 
       if (this.sightDelayTimer > 0) {
         let flashBonus = 0;
@@ -606,23 +697,35 @@ export class EnemyAgent {
         }
         this.sightDelayTimer = Math.max(0, this.sightDelayTimer - dt * (1 + flashBonus));
       } else {
-        this._updateBurstFire(dt, {
-          playerPos,
-          playerEyePos,
-          playerRadius,
-          playerHeight,
-          collisionWorld,
-          events,
-        });
+        // Orientation discipline: only release burst rounds once torso/weapon has rotated within ~45° of target
+        const toPx = playerPos.x - this.position.x;
+        const toPz = playerPos.z - this.position.z;
+        const toPLen = Math.hypot(toPx, toPz);
+        const facingDot = toPLen > 0.05 ? (toPx * Math.sin(this.yaw) + toPz * Math.cos(this.yaw)) / toPLen : 1;
+        if (facingDot >= 0.70) {
+          this._updateBurstFire(dt, {
+            playerPos,
+            playerEyePos,
+            playerRadius,
+            playerHeight,
+            collisionWorld,
+            events,
+          });
+        }
       }
     } else if (this.state === ENEMY_STATE.INVESTIGATE) {
       this.combatTargetDist = null;
-      if (this.investigateTarget) {
-        const arrived = this._moveToward(this.investigateTarget, this.config.moveSpeedAlert, dt, collisionWorld);
+      const moveTarget = this.coverTarget || this.investigateTarget;
+      if (moveTarget) {
+        const arrived = this._moveToward(moveTarget, this.config.moveSpeedAlert, dt, collisionWorld);
         if (arrived) {
-          this.investigateTarget = null;
-          this.searchTimer = 2.5;
-          this.state = ENEMY_STATE.SEARCH;
+          if (this.coverTarget) {
+            this.coverTarget = null;
+          } else {
+            this.investigateTarget = null;
+            this.searchTimer = 2.5;
+            this.state = ENEMY_STATE.SEARCH;
+          }
         }
       } else {
         this.state = ENEMY_STATE.PATROL;
@@ -647,6 +750,8 @@ export class EnemyAgent {
       if (this.searchTimer <= 0) {
         this.lastKnownPlayerPos = null;
         this.hasSeenPlayerInEngagement = false;
+        this.coverTarget = null;
+        this.claimedCoverId = null;
         this.state = ENEMY_STATE.PATROL;
       }
     } else {
@@ -656,7 +761,12 @@ export class EnemyAgent {
       if (wp) {
         const arrived = this._moveToward(wp, this.config.moveSpeedPatrol, dt, collisionWorld);
         if (arrived && this.patrolWaypoints.length > 1) {
-          this.waypointIndex = (this.waypointIndex + 1) % this.patrolWaypoints.length;
+          if (this.alarmActive && this.waypointIndex === this.patrolWaypoints.length - 1) {
+            // Arrived at final extraction defense rally point: sweep and guard Dam Crest!
+            this.yaw += Math.sin(this.walkPhase * 0.5) * dt * 0.8;
+          } else {
+            this.waypointIndex = (this.waypointIndex + 1) % this.patrolWaypoints.length;
+          }
         }
       }
     }
@@ -814,19 +924,37 @@ export class EnemyAgent {
     this.yaw += diff * Math.min(1, dt * turnSpeed);
   }
 
-  _moveToward(target, speed, dt, collisionWorld) {
+  _moveToward(target, speed, dt, collisionWorld, faceMovement = true) {
     const dx = target.x - this.position.x;
     const dz = target.z - this.position.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.65) {
       this.velocity.x = 0;
       this.velocity.z = 0;
+      this._stuckTimer = 0;
       return true;
     }
 
-    this._facePoint(target, dt, 6.5);
-    this.velocity.x = (dx / dist) * speed;
-    this.velocity.z = (dz / dist) * speed;
+    let dirX = dx / dist;
+    let dirZ = dz / dist;
+    if (this._avoidTimer > 0) {
+      const angle = this._avoidSign * 1.12; // ~64 deg tangential obstacle steering
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+      const rx = dirX * ca - dirZ * sa;
+      const rz = dirX * sa + dirZ * ca;
+      dirX = rx;
+      dirZ = rz;
+    }
+
+    if (faceMovement) {
+      this._facePoint({ x: this.position.x + dirX, z: this.position.z + dirZ }, dt, 6.5);
+    }
+
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
+    this.velocity.x = dirX * speed;
+    this.velocity.z = dirZ * speed;
     this.velocity.y -= GAME_CONFIG.world.gravity * dt;
 
     const moveRes = collisionWorld.moveCapsule(
@@ -838,6 +966,20 @@ export class EnemyAgent {
       0.35
     );
     if (moveRes.grounded) this.velocity.y = 0;
+
+    const moved = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
+    if (moveRes.hitWall && moved < speed * dt * 0.30) {
+      this._stuckTimer += dt;
+      if (this._stuckTimer >= 0.20) {
+        this._avoidTimer = 0.65;
+        if (this._stuckTimer >= 0.95) {
+          this._avoidSign = -this._avoidSign;
+          this._stuckTimer = 0;
+        }
+      }
+    } else if (moved >= speed * dt * 0.45) {
+      this._stuckTimer = Math.max(0, this._stuckTimer - dt * 2.0);
+    }
 
     this.walkPhase += dt * speed * 3.2;
     return false;

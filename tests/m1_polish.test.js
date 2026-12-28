@@ -626,7 +626,7 @@ test('10 consecutive full mission/player/weapon/enemy restarts accumulate zero l
     assert.equal(weapon.mag, 30);
     assert.equal(weapon.reserve, 120);
     assert.equal(weapon.shotsFired, 0);
-    assert.equal(enemies.length, 1);
+    assert.equal(enemies.length, 8);
     assert.equal(enemies[0].hp, GAME_CONFIG.enemy.maxHp);
   }
 });

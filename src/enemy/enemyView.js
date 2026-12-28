@@ -2932,6 +2932,11 @@ export class EnemyView {
       this._upperBodyBaseY = this.upperBodyPivot.position.y;
     }
     const a = this.agent;
+    if (a.active === false) {
+      this.root.visible = false;
+      return;
+    }
+    this.root.visible = true;
     this.root.position.set(a.position.x, a.position.y, a.position.z);
     this.root.rotation.y = a.yaw;
     this.jacketWetMat.roughness = computeEnemyWetRoughness(0.82, 1.0, isPositionIndoors(a.position));
