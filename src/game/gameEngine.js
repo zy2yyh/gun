@@ -35,6 +35,8 @@ import { GameRenderer } from '../render/renderer.js';
 import { computeSuppressorRainSteamIntensity } from '../render/weaponViewmodel.js';
 import { AudioSystem } from '../audio/audioSystem.js';
 import { HudManager } from '../ui/hud.js';
+import { MultiplayerManager, TEAM } from '../multiplayer/multiplayerManager.js';
+import { RemotePlayerView } from '../multiplayer/remotePlayerView.js';
 
 const SETTINGS_STORAGE_KEY = 'gun_m1_settings_v1';
 
@@ -119,15 +121,20 @@ export class GameEngine {
       syncLevelSignLanguage(this.levelHandles, this.mission, lang);
     });
 
-    // 4. Enemies (array-driven for seamless M2 scaling)
+    // 4. Enemies (array-driven for seamless M2 scaling) & Multiplayer PvP state
     this.enemies = [];
     this._initEnemies();
+    this.multiplayer = null;
+    this.remoteViews = new Map();
+    this._mpOpts = null;
 
     // 5. Audio + HUD + Input
     this.hud = new HudManager(
       this.uiRoot,
       {
         onStart: () => this.startNewRun(),
+        onStartMultiplayer: (opts) => this.startMultiplayerMatch(opts),
+        onRtcAction: (action, code, opts) => this._handleRtcSignalAction(action, code, opts),
         onResume: () => this.resume(),
         onRestart: () => this.restart(),
         onReturnToMenu: () => this.returnToMenu(),
@@ -339,6 +346,7 @@ export class GameEngine {
   }
 
   startNewRun() {
+    this._stopMultiplayer();
     this.audio.unlock();
     this._resetSimulationState();
     this.phase = 'playing';
@@ -349,7 +357,104 @@ export class GameEngine {
     this.hud.showToast(t('toast.start'), 2.4);
   }
 
+  _stopMultiplayer() {
+    if (this.multiplayer) {
+      this.multiplayer.stop();
+      this.multiplayer = null;
+    }
+    for (const view of this.remoteViews.values()) {
+      this.renderer.scene.remove(view.root);
+      view.dispose();
+    }
+    this.remoteViews.clear();
+    this.hud?.updateMultiplayerHud?.(null);
+  }
+
+  async _handleRtcSignalAction(action, code, opts) {
+    try {
+      if (!this.multiplayer || this.multiplayer.mode !== 'webrtc') {
+        this._setupMultiplayerInstance({ ...opts, mode: 'webrtc' });
+        this.multiplayer.start();
+      }
+      if (action === 'offer') {
+        return await this.multiplayer.transport.createWebRTCOfferCode();
+      }
+      if (action === 'answer') {
+        return await this.multiplayer.transport.acceptWebRTCOfferAndCreateAnswer(code);
+      }
+      if (action === 'apply') {
+        await this.multiplayer.transport.acceptWebRTCAnswerCode(code);
+        this.hud.showToast('WebRTC P2P Connected', 2.0);
+      }
+    } catch (err) {
+      this.hud.showToast(String(err?.message || err), 2.5);
+    }
+    return '';
+  }
+
+  _setupMultiplayerInstance(opts) {
+    this._stopMultiplayer();
+    this._mpOpts = { ...opts };
+    this.multiplayer = new MultiplayerManager({
+      ...opts,
+      onLocalDamaged: (damage, attackerPos) => {
+        const applied = this.player.applyDamage(damage, attackerPos, false);
+        if (applied) this.audio.playPlayerHit();
+        return { killed: this.player.hp <= 0 };
+      },
+      onRemoteShot: (msg) => {
+        if (msg.origin && msg.endPoint) {
+          this.renderer.spawnTracer(msg.origin, msg.endPoint, msg.team !== this.multiplayer?.team);
+          this.audio.playShot(true, { isIndoors: isPositionIndoors(this.player.position), distance: 12 });
+        }
+      },
+      onKillFeed: (entry) => {
+        this.hud.showToast(`${entry.killer} ▸ ${entry.victim}`, 1.8);
+      },
+      onMatchEnd: (winnerTeam) => {
+        const won = winnerTeam === this.multiplayer?.team;
+        this.hud.showToast(winnerTeam === TEAM.RED ? t('mp.winRed') : t('mp.winBlue'), 3.0);
+        this._finishToResult(won);
+      },
+    });
+  }
+
+  startMultiplayerMatch(opts) {
+    this.audio.unlock();
+    if (!this.multiplayer || this.multiplayer.mode !== opts.mode || this.multiplayer.room !== opts.room) {
+      this._setupMultiplayerInstance(opts);
+      this.multiplayer.start();
+    } else if (!this.multiplayer.active) {
+      this.multiplayer.start();
+    }
+    this._resetSimulationState();
+    // Hide solo AI guards in PvP mode and open control room blast door for full map arenas
+    for (const entry of this.enemies) {
+      entry.agent.hp = 0;
+      entry.view.root.visible = false;
+    }
+    this.collisionWorld.setColliderActive('control_door', false);
+    this.mission.doorOpen = true;
+
+    const sp = this.multiplayer.getNextSpawn(this.multiplayer.team);
+    this.player.position = { ...sp.position };
+    this.player.yaw = sp.yaw;
+    this.player.pitch = 0;
+
+    this.phase = 'playing';
+    this.audio.setPaused(false);
+    this.hud.showScreen('playing');
+    this.loop.setPaused(false);
+    this.input.requestPointerLock();
+    const teamLabel = this.multiplayer.team === TEAM.RED ? t('mp.teamRed') : t('mp.teamBlue');
+    this.hud.showToast(t('mp.joinedToast', { room: this.multiplayer.room, team: teamLabel }), 2.4);
+  }
+
   restart() {
+    if (this.multiplayer?.active && this._mpOpts) {
+      this.startMultiplayerMatch(this._mpOpts);
+      return;
+    }
     this.startNewRun();
   }
 
@@ -376,6 +481,7 @@ export class GameEngine {
   }
 
   returnToMenu() {
+    this._stopMultiplayer();
     this._resetSimulationState();
     this.phase = 'menu';
     this.input.clearAll();
@@ -420,6 +526,7 @@ export class GameEngine {
     // Reset existing enemies in place (guaranteed zero duplicate spawns & cleared wounds/blood pools across restarts)
     for (const entry of this.enemies) {
       entry.agent.reset();
+      entry.view.root.visible = true;
       entry.view.clearWounds?.();
       entry.view.sync(0);
     }
@@ -548,18 +655,23 @@ export class GameEngine {
       }
     }
 
-    // 6. Mission tick (timer, extraction accumulation, same-frame death-before-extraction resolution)
-    const inExtractionZone = isPointInBox(this.player.position, this.levelData.extractionZone);
-    this.mission.step(dt, {
-      playerHp: this.player.hp,
-      inExtractionZone,
-      paused: false,
-    });
+    // 5b. Multiplayer Red vs Blue PvP sync & respawn
+    if (this.multiplayer?.active) {
+      this.multiplayer.update(dt, this.player);
+    } else {
+      // 6. Mission tick (solo infiltration mode)
+      const inExtractionZone = isPointInBox(this.player.position, this.levelData.extractionZone);
+      this.mission.step(dt, {
+        playerHp: this.player.hp,
+        inExtractionZone,
+        paused: false,
+      });
 
-    // 7. Process emitted mission events
-    const events = this.mission.consumeEvents();
-    for (const ev of events) {
-      this._handleMissionEvent(ev);
+      // 7. Process emitted mission events
+      const events = this.mission.consumeEvents();
+      for (const ev of events) {
+        this._handleMissionEvent(ev);
+      }
     }
 
     // 8. Spatial & Dynamic Web Audio Soundscape (Rain indoor muffling & broken-window penetration, Transformer A & Pump B spool-down, Dam roar, Thunder delay, Breathing!)
@@ -706,6 +818,28 @@ export class GameEngine {
     if (muzzleBlockedHit) {
       handleWorldBulletHit(muzzleBlockedHit);
       return;
+    }
+
+    // Check remote opposing-faction PvP players in multiplayer mode
+    if (this.multiplayer?.active) {
+      const mpHit = this.multiplayer.raycastRemotePlayers(eye, baseDir, wallDist);
+      const tracerEnd = mpHit ? mpHit.point : wallHit ? wallHit.point : {
+        x: eye.x + baseDir.x * 80, y: eye.y + baseDir.y * 80, z: eye.z + baseDir.z * 80,
+      };
+      this.multiplayer.broadcastLocalShot(muzzleWorld, tracerEnd);
+      if (mpHit) {
+        const dmg = this.weapon.getDamageForPart(mpHit.part);
+        const res = this.multiplayer.reportHitOnRemote(mpHit.peer.id, dmg, mpHit.part, this.player.position);
+        if (res.applied) {
+          this.weapon.recordHit(res.killed);
+          const isHead = mpHit.part === 'head';
+          this.hud.triggerHitmarker(isHead, res.killed);
+          this.audio.playHit(isHead, res.killed);
+          this.renderer.spawnTracer(muzzleWorld, mpHit.point, false, this.player.position.y);
+          this.renderer.spawnImpact(mpHit.point, mpHit.normal, true, isHead ? 'enemy_head' : 'enemy', mpHit.peer.position.y + 0.03);
+          return;
+        }
+      }
     }
 
     // Check alive enemy segmented hitboxes up to nearest wall distance
@@ -998,6 +1132,27 @@ export class GameEngine {
 
     for (const entry of this.enemies) {
       entry.view.sync(this.visualTime, isFrozen);
+    }
+
+    // Sync procedural Red vs Blue remote player views cleanly
+    if (this.multiplayer?.active) {
+      for (const [id, peer] of this.multiplayer.peers.entries()) {
+        let view = this.remoteViews.get(id);
+        if (!view) {
+          view = new RemotePlayerView(peer);
+          this.renderer.scene.add(view.root);
+          this.remoteViews.set(id, view);
+        }
+        view.sync(dt);
+      }
+      for (const [id, view] of this.remoteViews.entries()) {
+        if (!this.multiplayer.peers.has(id)) {
+          this.renderer.scene.remove(view.root);
+          view.dispose();
+          this.remoteViews.delete(id);
+        }
+      }
+      this.hud.updateMultiplayerHud(this.multiplayer);
     }
 
     if (this.phase === 'menu') {

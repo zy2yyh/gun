@@ -2111,6 +2111,106 @@ html, body {
 .lang-btn.active{color:#EAB547}
 .lang-sep{color:rgba(132,145,158,.45);font-size:10px;user-select:none}
 
+/* Multiplayer Red vs Blue Lobby, Scoreboard & Kill Feed */
+.mp-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.mp-input, .mp-textarea {
+  background: rgba(16, 21, 27, 0.9);
+  border: 1px solid rgba(132, 145, 158, 0.34);
+  color: #E6E9EC;
+  padding: 7px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.mp-extra-box {
+  margin-top: 8px;
+  padding: 10px;
+  background: rgba(16, 21, 27, 0.65);
+  border: 1px solid rgba(132, 145, 158, 0.24);
+}
+
+.mp-rtc-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.mp-red-btn.active { border-color: #D94B45; color: #FF8A85; }
+.mp-blue-btn.active { border-color: #3B82F6; color: #93C5FD; }
+
+.mp-scoreboard {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  background: rgba(16, 21, 27, 0.84);
+  border: 1px solid rgba(132, 145, 158, 0.32);
+  font-family: var(--mono);
+  font-size: 12px;
+  backdrop-filter: blur(4px);
+}
+
+.mp-team-pill.red { color: #FF8A85; }
+.mp-team-pill.blue { color: #93C5FD; }
+.mp-vs { color: #84919E; font-size: 10px; }
+.mp-peer-count { color: #EAB547; font-size: 10px; padding-left: 6px; border-left: 1px solid rgba(132, 145, 158, 0.28); }
+
+.mp-killfeed {
+  position: absolute;
+  top: 96px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.mp-kf-row {
+  padding: 3px 8px;
+  background: rgba(16, 21, 27, 0.8);
+  border-right: 2px solid #EAB547;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #E6E9EC;
+}
+
+.mp-kf-row.team-red { border-right-color: #D94B45; }
+.mp-kf-row.team-blue { border-right-color: #3B82F6; }
+
+.mp-respawn-banner {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 20px;
+  background: rgba(16, 21, 27, 0.9);
+  border: 1px solid #D94B45;
+  color: #FF8A85;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
 .webgl-error-box {
   line-height: 1.7;
   color: #f4b7b4;

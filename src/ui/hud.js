@@ -436,6 +436,15 @@ export class HudManager {
           </div>
         </div>
 
+        <div id="mp-scoreboard" class="mp-scoreboard hidden">
+          <span class="mp-team-pill red"><span id="mp-red-label">${t('mp.redShort')}</span> <strong id="mp-score-red">00</strong></span>
+          <span class="mp-vs">VS</span>
+          <span class="mp-team-pill blue"><strong id="mp-score-blue">00</strong> <span id="mp-blue-label">${t('mp.blueShort')}</span></span>
+          <span id="mp-peer-count" class="mp-peer-count">1P</span>
+        </div>
+        <div id="mp-killfeed" class="mp-killfeed"></div>
+        <div id="mp-respawn-banner" class="mp-respawn-banner hidden"></div>
+
         <div id="center-toast" class="center-toast"></div>
 
         <div id="crosshair" class="crosshair">
@@ -538,6 +547,10 @@ export class HudManager {
             <div class="cmd-rail">
               <button id="btn-start" class="cmd-btn primary">
                 <span class="cmd-btn-left">${SVG_ICONS.play}<span id="btn-start-label">${t('menu.start')}</span></span>
+                <span class="cmd-arrow">▸</span>
+              </button>
+              <button id="btn-menu-multiplayer" class="cmd-btn">
+                <span class="cmd-btn-left">${SVG_ICONS.target}<span id="btn-menu-mp-label">${t('menu.multiplayer')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-menu-settings" class="cmd-btn">
@@ -698,6 +711,72 @@ export class HudManager {
         </div>
       </div>
 
+      <!-- Multiplayer Red vs Blue Lobby Overlay -->
+      <div id="screen-multiplayer" class="overlay hidden">
+        <div class="panel-shell wide">
+          <div class="panel">
+            <div class="panel-kicker"><span>NET // FACTION PVP</span><span>RED vs BLUE</span></div>
+            <h2 id="mp-title" class="section-title">${t('mp.title')}</h2>
+            <p id="mp-desc" class="panel-desc">${t('mp.desc')}</p>
+
+            <div class="mp-form-grid">
+              <label class="mp-field">
+                <span id="mp-label-nick">${t('mp.nickname')}</span>
+                <input id="mp-input-nick" class="mp-input" type="text" maxlength="18" value="OPERATOR-01" />
+              </label>
+              <label class="mp-field">
+                <span id="mp-label-room">${t('mp.room')}</span>
+                <input id="mp-input-room" class="mp-input" type="text" maxlength="24" value="HELIOS-01" />
+              </label>
+            </div>
+
+            <div class="setting-row-card">
+              <span id="mp-label-faction">${t('mp.faction')}</span>
+              <div class="segmented-control" role="group" aria-label="Faction">
+                <button type="button" id="mp-team-red" class="seg-btn mp-red-btn active" data-team="red">${t('mp.teamRed')}</button>
+                <button type="button" id="mp-team-blue" class="seg-btn mp-blue-btn" data-team="blue">${t('mp.teamBlue')}</button>
+              </div>
+            </div>
+
+            <div class="setting-row-card">
+              <span id="mp-label-transport">${t('mp.transport')}</span>
+              <div class="segmented-control" role="group" aria-label="Transport">
+                <button type="button" id="mp-mode-local" class="seg-btn active" data-mode="local">${t('mp.modeLocal')}</button>
+                <button type="button" id="mp-mode-ws" class="seg-btn" data-mode="websocket">${t('mp.modeWs')}</button>
+                <button type="button" id="mp-mode-rtc" class="seg-btn" data-mode="webrtc">${t('mp.modeRtc')}</button>
+              </div>
+            </div>
+
+            <div id="mp-ws-box" class="mp-extra-box hidden">
+              <label class="mp-field">
+                <span id="mp-label-ws">${t('mp.wsUrl')}</span>
+                <input id="mp-input-ws" class="mp-input" type="text" value="ws://localhost:8787" />
+              </label>
+            </div>
+
+            <div id="mp-rtc-box" class="mp-extra-box hidden">
+              <div id="mp-rtc-hint" class="mp-rtc-hint">${t('mp.rtcHint')}</div>
+              <textarea id="mp-rtc-code" class="mp-textarea" rows="3" placeholder="SDP Offer / Answer Code..."></textarea>
+              <div class="btn-row" style="margin-top:6px;">
+                <button type="button" id="mp-rtc-offer" class="cmd-btn" style="flex:1;"><span id="mp-rtc-offer-label">${t('mp.rtcMakeOffer')}</span></button>
+                <button type="button" id="mp-rtc-answer" class="cmd-btn" style="flex:1;"><span id="mp-rtc-answer-label">${t('mp.rtcMakeAnswer')}</span></button>
+                <button type="button" id="mp-rtc-apply" class="cmd-btn" style="flex:1;"><span id="mp-rtc-apply-label">${t('mp.rtcAcceptAnswer')}</span></button>
+              </div>
+            </div>
+
+            <div class="btn-row" style="margin-top:12px;">
+              <button type="button" id="btn-mp-back" class="cmd-btn" style="flex:0 0 34%;">
+                <span class="cmd-btn-left"><span id="btn-mp-back-label">${t('mp.back')}</span></span>
+              </button>
+              <button type="button" id="btn-mp-join" class="cmd-btn primary" style="flex:1;">
+                <span class="cmd-btn-left">${SVG_ICONS.play}<span id="btn-mp-join-label">${t('mp.join')}</span></span>
+                <span class="cmd-arrow">▸</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Result Debrief Overlay -->
       <div id="screen-result" class="overlay hidden">
         <div class="panel-shell">
@@ -749,7 +828,25 @@ export class HudManager {
       pause: this.root.querySelector('#screen-pause'),
       settings: this.root.querySelector('#screen-settings'),
       controls: this.root.querySelector('#screen-controls'),
+      multiplayer: this.root.querySelector('#screen-multiplayer'),
       result: this.root.querySelector('#screen-result'),
+      mpScoreboard: this.root.querySelector('#mp-scoreboard'),
+      mpScoreRed: this.root.querySelector('#mp-score-red'),
+      mpScoreBlue: this.root.querySelector('#mp-score-blue'),
+      mpPeerCount: this.root.querySelector('#mp-peer-count'),
+      mpKillfeed: this.root.querySelector('#mp-killfeed'),
+      mpRespawnBanner: this.root.querySelector('#mp-respawn-banner'),
+      mpNick: this.root.querySelector('#mp-input-nick'),
+      mpRoom: this.root.querySelector('#mp-input-room'),
+      mpWsUrl: this.root.querySelector('#mp-input-ws'),
+      mpWsBox: this.root.querySelector('#mp-ws-box'),
+      mpRtcBox: this.root.querySelector('#mp-rtc-box'),
+      mpRtcCode: this.root.querySelector('#mp-rtc-code'),
+      mpTeamRed: this.root.querySelector('#mp-team-red'),
+      mpTeamBlue: this.root.querySelector('#mp-team-blue'),
+      mpModeLocal: this.root.querySelector('#mp-mode-local'),
+      mpModeWs: this.root.querySelector('#mp-mode-ws'),
+      mpModeRtc: this.root.querySelector('#mp-mode-rtc'),
       menuClock: this.root.querySelector('#menu-live-clock'),
 
       compass: this.root.querySelector('#hud-compass'),
@@ -881,9 +978,49 @@ export class HudManager {
       if (btn) btn.addEventListener('click', () => setLang(btn.dataset.lang));
     }
 
+    this._mpTeam = 'red';
+    this._mpMode = 'local';
+
     this.root.querySelector('#btn-start').addEventListener('click', () => this.handlers.onStart());
+    this.root.querySelector('#btn-menu-multiplayer').addEventListener('click', () => this.showScreen('multiplayer'));
     this.root.querySelector('#btn-menu-settings').addEventListener('click', () => this.showSettings('menu'));
     this.root.querySelector('#btn-menu-controls').addEventListener('click', () => this.showControls('menu'));
+
+    const syncMpUi = () => {
+      this.el.mpTeamRed?.classList.toggle('active', this._mpTeam === 'red');
+      this.el.mpTeamBlue?.classList.toggle('active', this._mpTeam === 'blue');
+      this.el.mpModeLocal?.classList.toggle('active', this._mpMode === 'local');
+      this.el.mpModeWs?.classList.toggle('active', this._mpMode === 'websocket');
+      this.el.mpModeRtc?.classList.toggle('active', this._mpMode === 'webrtc');
+      this.el.mpWsBox?.classList.toggle('hidden', this._mpMode !== 'websocket');
+      this.el.mpRtcBox?.classList.toggle('hidden', this._mpMode !== 'webrtc');
+    };
+    this.el.mpTeamRed?.addEventListener('click', () => { this._mpTeam = 'red'; syncMpUi(); });
+    this.el.mpTeamBlue?.addEventListener('click', () => { this._mpTeam = 'blue'; syncMpUi(); });
+    this.el.mpModeLocal?.addEventListener('click', () => { this._mpMode = 'local'; syncMpUi(); });
+    this.el.mpModeWs?.addEventListener('click', () => { this._mpMode = 'websocket'; syncMpUi(); });
+    this.el.mpModeRtc?.addEventListener('click', () => { this._mpMode = 'webrtc'; syncMpUi(); });
+    this.root.querySelector('#btn-mp-back')?.addEventListener('click', () => this.showScreen('menu'));
+    this.root.querySelector('#btn-mp-join')?.addEventListener('click', () => {
+      this.handlers.onStartMultiplayer?.({
+        name: this.el.mpNick?.value?.trim() || 'OPERATOR',
+        room: this.el.mpRoom?.value?.trim() || 'HELIOS-01',
+        team: this._mpTeam,
+        mode: this._mpMode,
+        wsUrl: this.el.mpWsUrl?.value?.trim() || 'ws://localhost:8787',
+      });
+    });
+    this.root.querySelector('#mp-rtc-offer')?.addEventListener('click', async () => {
+      const code = await this.handlers.onRtcAction?.('offer', this.el.mpRtcCode?.value || '', this._getMpFormOpts());
+      if (code && this.el.mpRtcCode) this.el.mpRtcCode.value = code;
+    });
+    this.root.querySelector('#mp-rtc-answer')?.addEventListener('click', async () => {
+      const code = await this.handlers.onRtcAction?.('answer', this.el.mpRtcCode?.value || '', this._getMpFormOpts());
+      if (code && this.el.mpRtcCode) this.el.mpRtcCode.value = code;
+    });
+    this.root.querySelector('#mp-rtc-apply')?.addEventListener('click', async () => {
+      await this.handlers.onRtcAction?.('apply', this.el.mpRtcCode?.value || '', this._getMpFormOpts());
+    });
 
     this.root.querySelector('#btn-resume').addEventListener('click', () => this.handlers.onResume());
     this.root.querySelector('#btn-pause-settings').addEventListener('click', () => this.showSettings('pause'));
@@ -991,7 +1128,28 @@ export class HudManager {
     setHtml('#menu-step-2', 'menu.step2');
     setHtml('#menu-step-3', 'menu.step3');
     setText('#btn-start-label', 'menu.start');
+    setText('#btn-menu-mp-label', 'menu.multiplayer');
     setText('#btn-menu-settings-label', 'menu.settings');
+    setText('#mp-title', 'mp.title');
+    setText('#mp-desc', 'mp.desc');
+    setText('#mp-label-nick', 'mp.nickname');
+    setText('#mp-label-room', 'mp.room');
+    setText('#mp-label-faction', 'mp.faction');
+    setText('#mp-team-red', 'mp.teamRed');
+    setText('#mp-team-blue', 'mp.teamBlue');
+    setText('#mp-label-transport', 'mp.transport');
+    setText('#mp-mode-local', 'mp.modeLocal');
+    setText('#mp-mode-ws', 'mp.modeWs');
+    setText('#mp-mode-rtc', 'mp.modeRtc');
+    setText('#mp-label-ws', 'mp.wsUrl');
+    setText('#mp-rtc-hint', 'mp.rtcHint');
+    setText('#mp-rtc-offer-label', 'mp.rtcMakeOffer');
+    setText('#mp-rtc-answer-label', 'mp.rtcMakeAnswer');
+    setText('#mp-rtc-apply-label', 'mp.rtcAcceptAnswer');
+    setText('#btn-mp-join-label', 'mp.join');
+    setText('#btn-mp-back-label', 'mp.back');
+    setText('#mp-red-label', 'mp.redShort');
+    setText('#mp-blue-label', 'mp.blueShort');
     setText('#btn-menu-controls-label', 'menu.controls');
     setText('#menu-bottom-hint', 'menu.bottomHint');
     this.updateMenuClock(this._lastVisualTime || 0);
@@ -1112,12 +1270,49 @@ export class HudManager {
     this.showScreen('controls');
   }
 
+  _getMpFormOpts() {
+    return {
+      name: this.el.mpNick?.value?.trim() || 'OPERATOR',
+      room: this.el.mpRoom?.value?.trim() || 'HELIOS-01',
+      team: this._mpTeam || 'red',
+      mode: this._mpMode || 'local',
+      wsUrl: this.el.mpWsUrl?.value?.trim() || 'ws://localhost:8787',
+    };
+  }
+
+  updateMultiplayerHud(mp) {
+    if (!this.el.mpScoreboard) return;
+    const active = Boolean(mp && mp.active);
+    this.el.mpScoreboard.classList.toggle('hidden', !active);
+    if (!active) {
+      if (this.el.mpKillfeed) this.el.mpKillfeed.innerHTML = '';
+      if (this.el.mpRespawnBanner) this.el.mpRespawnBanner.classList.add('hidden');
+      return;
+    }
+    this.el.mpScoreRed.textContent = String(mp.scores.red).padStart(2, '0');
+    this.el.mpScoreBlue.textContent = String(mp.scores.blue).padStart(2, '0');
+    this.el.mpPeerCount.textContent = `${mp.peers.size + 1}P`;
+    if (this.el.mpKillfeed) {
+      this.el.mpKillfeed.innerHTML = mp.killFeed
+        .map((k) => `<div class="mp-kf-row team-${k.team}"><span>${k.killer}</span> ▸ <span>${k.victim}</span>${k.headshot ? ' [HS]' : ''}</div>`)
+        .join('');
+    }
+    if (this.el.mpRespawnBanner) {
+      const dead = mp.respawnTimer > 0 && !mp.winner;
+      this.el.mpRespawnBanner.classList.toggle('hidden', !dead);
+      if (dead) {
+        this.el.mpRespawnBanner.textContent = t('mp.respawning', { sec: mp.respawnTimer.toFixed(1) });
+      }
+    }
+  }
+
   showScreen(name) {
     const map = {
       menu: this.el.menu,
       pause: this.el.pause,
       settings: this.el.settings,
       controls: this.el.controls,
+      multiplayer: this.el.multiplayer,
       result: this.el.result,
     };
     for (const [k, node] of Object.entries(map)) {
