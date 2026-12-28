@@ -1,6 +1,7 @@
 // Automatic rifle logic: fire rate, reload ammo conservation, recoil/spread, ADS, and accuracy tracking.
 
 import { GAME_CONFIG, createSeededRng } from '../config/gameConfig.js';
+import { WEAPON_LOADOUT, WEAPON_SLOT_IDS, getWeaponDef } from './arsenalConfig.js';
 
 // Pure deterministic R06 barrel/suppressor thermal accumulation & cooling solver (0..1):
 // - Rises per shot (+0.14 per round, exceeding 0.35 after a 3-round burst)
@@ -15,7 +16,8 @@ export function updateBarrelHeat(current, firedShots = 0, dt = 0) {
 
 export class WeaponSystem {
   constructor(config = GAME_CONFIG.weapon, rng = createSeededRng(GAME_CONFIG.seed + 7)) {
-    this.config = config;
+    this.baseRifleConfig = { ...WEAPON_LOADOUT.rifle, ...config };
+    this.config = this.baseRifleConfig;
     this._rngFactory = () => createSeededRng(GAME_CONFIG.seed + 7);
     this.rng = rng;
     this.reset();
@@ -23,8 +25,24 @@ export class WeaponSystem {
 
   reset(seedOffset = 7) {
     this.rng = createSeededRng(GAME_CONFIG.seed + seedOffset);
-    this.mag = this.config.magSize;
-    this.reserve = this.config.initialReserve;
+    this.slots = {};
+    for (const id of WEAPON_SLOT_IDS) {
+      const def = id === 'rifle' ? this.baseRifleConfig : WEAPON_LOADOUT[id];
+      this.slots[id] = {
+        id,
+        config: def,
+        mag: def.magSize,
+        reserve: def.initialReserve,
+      };
+    }
+    this.activeWeaponId = 'rifle';
+    this.previousWeaponId = 'smg';
+    this.config = this.slots.rifle.config;
+    this.fireMode = this.config.fireMode || 'auto';
+    this.mag = this.slots.rifle.mag;
+    this.reserve = this.slots.rifle.reserve;
+    this.swapTimer = 0;
+    this.swapDuration = 0.28;
     this.isReloading = false;
     this.reloadTimer = 0;
     this.currentReloadDuration = this.config.reloadDuration;
@@ -46,6 +64,70 @@ export class WeaponSystem {
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.kills = 0;
+  }
+
+  _syncSlotFromActive() {
+    const slot = this.slots?.[this.activeWeaponId];
+    if (slot) {
+      slot.mag = this.mag;
+      slot.reserve = this.reserve;
+    }
+  }
+
+  selectWeapon(idOrSlot) {
+    const def = getWeaponDef(idOrSlot);
+    if (!def || def.id === this.activeWeaponId) return false;
+    this._syncSlotFromActive();
+    this.previousWeaponId = this.activeWeaponId;
+    this.activeWeaponId = def.id;
+    const nextSlot = this.slots[def.id];
+    this.config = nextSlot.config;
+    this.fireMode = this.config.fireMode || 'auto';
+    this.mag = nextSlot.mag;
+    this.reserve = nextSlot.reserve;
+    this.isReloading = false;
+    this.reloadTimer = 0;
+    this.isInspecting = false;
+    this.inspectTimer = 0;
+    this.adsBlend = 0;
+    this.spreadBloom = 0;
+    this.fireCooldown = 0;
+    this.swapTimer = this.swapDuration;
+    return true;
+  }
+
+  quickSwap() {
+    return this.selectWeapon(this.previousWeaponId || 'smg');
+  }
+
+  cycleWeapon(delta = 1) {
+    const curIdx = WEAPON_SLOT_IDS.indexOf(this.activeWeaponId);
+    const len = WEAPON_SLOT_IDS.length;
+    const nextIdx = (((curIdx + (delta >= 0 ? 1 : -1)) % len) + len) % len;
+    return this.selectWeapon(WEAPON_SLOT_IDS[nextIdx]);
+  }
+
+  getAdsFov() {
+    return this.config.adsFov ?? GAME_CONFIG.player.adsFov;
+  }
+
+  getMoveSpeedScale() {
+    return this.config.moveSpeedScale ?? 1.0;
+  }
+
+  getSlotStates() {
+    this._syncSlotFromActive();
+    return WEAPON_SLOT_IDS.map((id) => {
+      const s = this.slots[id];
+      return {
+        id,
+        slot: s.config.slot,
+        code: s.config.code,
+        mag: s.mag,
+        reserve: s.reserve,
+        active: id === this.activeWeaponId,
+      };
+    });
   }
 
   getFireInterval() {
@@ -137,6 +219,9 @@ export class WeaponSystem {
   update(dt, input) {
     const result = {
       fired: false,
+      weaponId: this.activeWeaponId,
+      weaponSwitched: false,
+      pellets: [],
       reloadStarted: false,
       reloadWasEmpty: false,
       boltSlapTriggered: false,
@@ -154,6 +239,25 @@ export class WeaponSystem {
       shotSpreadY: 0,
     };
 
+    if (this.swapTimer > 0) this.swapTimer = Math.max(0, this.swapTimer - dt);
+
+    if (input?.weaponSlotPressed) {
+      if (this.selectWeapon(input.weaponSlotPressed)) {
+        result.weaponSwitched = true;
+        result.weaponId = this.activeWeaponId;
+      }
+    } else if (input?.quickSwapPressed) {
+      if (this.quickSwap()) {
+        result.weaponSwitched = true;
+        result.weaponId = this.activeWeaponId;
+      }
+    } else if (input?.weaponCycleDelta) {
+      if (this.cycleWeapon(input.weaponCycleDelta)) {
+        result.weaponSwitched = true;
+        result.weaponId = this.activeWeaponId;
+      }
+    }
+
     if (input?.flashlightToggled) {
       this.toggleFlashlight();
       result.flashlightToggled = true;
@@ -161,7 +265,8 @@ export class WeaponSystem {
     }
 
     // Any combat or movement-priority action (fire, ADS, reload, sprint) interrupts weapon inspect immediately!
-    const wantsToFire = Boolean(input.fireHeld || input.firePressed);
+    const isSemi = this.config.fireMode === 'semi';
+    const wantsToFire = isSemi ? Boolean(input.firePressed) : Boolean(input.fireHeld || input.firePressed);
     const interruptInspect = Boolean(
       wantsToFire ||
       input.aimHeld ||
@@ -223,19 +328,30 @@ export class WeaponSystem {
       result.cancelSprint = true;
     }
 
-    // Cannot fire while reloading
-    if (wantsToFire && !this.isReloading && this.fireCooldown <= 0) {
+    // Cannot fire while reloading or mid-swap
+    if (wantsToFire && !this.isReloading && this.swapTimer <= 0.04 && this.fireCooldown <= 0) {
       if (this.mag > 0) {
         this.mag -= 1;
+        this._syncSlotFromActive();
         this.shotsFired += 1;
         this.fireCooldown = this.getFireInterval();
-        this.muzzleFlashTimer = 0.05;
+        this.muzzleFlashTimer = this.activeWeaponId === 'shotgun' ? 0.08 : 0.05;
 
         const spread = this.getCurrentSpread();
-        const angle = this.rng() * Math.PI * 2;
-        const radius = Math.sqrt(this.rng()) * spread;
-        result.shotSpreadX = Math.cos(angle) * radius;
-        result.shotSpreadY = Math.sin(angle) * radius;
+        const pelletCount = Math.max(1, this.config.pellets || 1);
+        const pelletSpread = pelletCount > 1 ? Math.max(spread, this.config.pelletSpread || 0.046) : spread;
+        const pellets = [];
+        for (let p = 0; p < pelletCount; p += 1) {
+          const angle = this.rng() * Math.PI * 2;
+          const radius = Math.sqrt(this.rng()) * (p === 0 && pelletCount > 1 ? pelletSpread * 0.35 : pelletSpread);
+          pellets.push({
+            spreadX: Math.cos(angle) * radius,
+            spreadY: Math.sin(angle) * radius,
+          });
+        }
+        result.pellets = pellets;
+        result.shotSpreadX = pellets[0].spreadX;
+        result.shotSpreadY = pellets[0].spreadY;
 
         // Increase bloom & recoil
         this.spreadBloom = Math.min(
@@ -250,6 +366,7 @@ export class WeaponSystem {
         this.recoilYaw += kickYaw;
 
         result.fired = true;
+        result.weaponId = this.activeWeaponId;
         result.recoilKickPitch = kickPitch;
         result.recoilKickYaw = kickYaw;
       } else if (this.emptyClickCooldown <= 0) {

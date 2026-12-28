@@ -1239,10 +1239,11 @@ export class GameRenderer {
 
     this.weaponView.setVisible(true);
 
-    // Smooth ADS FOV transition (70 -> 48 deg world, 58 -> 45 deg viewmodel)
+    // Smooth ADS FOV transition (supports per-weapon optic magnification: M-01A 48°, K-9 54°, M-870 56°, SR-76 DMR 34°)
+    const weaponAdsFov = typeof weapon.getAdsFov === 'function' ? weapon.getAdsFov() : GAME_CONFIG.player.adsFov;
     const targetFov =
       GAME_CONFIG.player.baseFov +
-      (GAME_CONFIG.player.adsFov - GAME_CONFIG.player.baseFov) * weapon.adsBlend;
+      (weaponAdsFov - GAME_CONFIG.player.baseFov) * weapon.adsBlend;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();

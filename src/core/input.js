@@ -21,6 +21,11 @@ export class InputManager {
       firePress: false,
       flashlightToggle: false,
       inspect: false,
+      weaponSlot: 0,
+      quickSwap: false,
+      wheelDelta: 0,
+      useMedkit: false,
+      useArmorPlate: false,
     };
 
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -28,6 +33,7 @@ export class InputManager {
     this._onMouseDown = this._onMouseDown.bind(this);
     this._onMouseUp = this._onMouseUp.bind(this);
     this._onMouseMove = this._onMouseMove.bind(this);
+    this._onWheel = this._onWheel.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
     this._onBlur = this._onBlur.bind(this);
     this._onVisibilityChange = this._onVisibilityChange.bind(this);
@@ -44,6 +50,7 @@ export class InputManager {
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('mouseup', this._onMouseUp);
     window.addEventListener('mousemove', this._onMouseMove);
+    window.addEventListener('wheel', this._onWheel, { passive: true });
     window.addEventListener('contextmenu', this._onContextMenu);
     window.addEventListener('blur', this._onBlur);
     document.addEventListener('visibilitychange', this._onVisibilityChange);
@@ -58,6 +65,7 @@ export class InputManager {
     window.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('mouseup', this._onMouseUp);
     window.removeEventListener('mousemove', this._onMouseMove);
+    window.removeEventListener('wheel', this._onWheel);
     window.removeEventListener('contextmenu', this._onContextMenu);
     window.removeEventListener('blur', this._onBlur);
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
@@ -76,6 +84,11 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.weaponSlot = 0;
+    this._edgeQueue.quickSwap = false;
+    this._edgeQueue.wheelDelta = 0;
+    this._edgeQueue.useMedkit = false;
+    this._edgeQueue.useArmorPlate = false;
   }
 
   requestPointerLock() {
@@ -132,6 +145,11 @@ export class InputManager {
       firePressed: this._edgeQueue.firePress,
       flashlightToggled: this._edgeQueue.flashlightToggle,
       inspectPressed: this._edgeQueue.inspect,
+      weaponSlotPressed: this._edgeQueue.weaponSlot,
+      quickSwapPressed: this._edgeQueue.quickSwap,
+      weaponCycleDelta: this._edgeQueue.wheelDelta,
+      useMedkitPressed: this._edgeQueue.useMedkit,
+      useArmorPlatePressed: this._edgeQueue.useArmorPlate,
       lookDeltaX: look.dx + arrowYaw * 14,
       lookDeltaY: look.dy + arrowPitch * 10,
     };
@@ -143,6 +161,11 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.weaponSlot = 0;
+    this._edgeQueue.quickSwap = false;
+    this._edgeQueue.wheelDelta = 0;
+    this._edgeQueue.useMedkit = false;
+    this._edgeQueue.useArmorPlate = false;
 
     return state;
   }
@@ -173,8 +196,22 @@ export class InputManager {
       if (code === 'KeyF') this._edgeQueue.firePress = true;
       if (code === 'KeyT') this._edgeQueue.flashlightToggle = true;
       if (code === 'KeyV') this._edgeQueue.inspect = true;
+      if (code === 'Digit1') this._edgeQueue.weaponSlot = 1;
+      if (code === 'Digit2') this._edgeQueue.weaponSlot = 2;
+      if (code === 'Digit3') this._edgeQueue.weaponSlot = 3;
+      if (code === 'Digit4') this._edgeQueue.weaponSlot = 4;
+      if (code === 'KeyQ') this._edgeQueue.quickSwap = true;
+      if (code === 'KeyX' || code === 'Digit5') this._edgeQueue.useMedkit = true;
+      if (code === 'KeyB' || code === 'Digit6') this._edgeQueue.useArmorPlate = true;
     }
     this.keys.add(code);
+  }
+
+  _onWheel(event) {
+    if (!this.pointerLocked) return;
+    if (Math.abs(event.deltaY) >= 4) {
+      this._edgeQueue.wheelDelta = event.deltaY > 0 ? 1 : -1;
+    }
   }
 
   _onKeyUp(event) {

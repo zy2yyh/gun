@@ -2252,18 +2252,27 @@ export class AudioSystem {
     src.start(now);
     src.stop(now + 0.13);
 
-    // 2. Low-end mechanical receiver punch
+    // 2. Low-end mechanical receiver punch (profile-aware: SMG high-snap, Shotgun heavy boom + pump, DMR heavy bark)
+    const profile = opts?.weaponProfile || 'rifle';
     const osc = this._cO();
-    osc.type = 'triangle';
-    _sv(osc.frequency, isEnemy ? 128 : 168, now);
-    _er(osc.frequency, 40, now + 0.08);
+    osc.type = profile === 'shotgun' ? 'sawtooth' : 'triangle';
+    const baseFreq = isEnemy ? 128 : profile === 'smg' ? 230 : profile === 'shotgun' ? 92 : profile === 'dmr' ? 132 : 168;
+    const endFreq = profile === 'shotgun' ? 28 : 40;
+    const punchDur = profile === 'shotgun' ? 0.16 : profile === 'dmr' ? 0.12 : 0.08;
+    _sv(osc.frequency, baseFreq, now);
+    _er(osc.frequency, endFreq, now + punchDur);
     const oGain = this._cG();
-    _sv(oGain.gain, (isEnemy ? 0.16 : 0.24) * distAtten, now);
-    _er(oGain.gain, 0.001, now + 0.09);
+    _sv(oGain.gain, (isEnemy ? 0.16 : profile === 'shotgun' ? 0.34 : profile === 'dmr' ? 0.28 : 0.24) * distAtten, now);
+    _er(oGain.gain, 0.001, now + punchDur + 0.02);
     osc.connect(oGain);
     this._cm(oGain);
     osc.start(now);
-    osc.stop(now + 0.1);
+    osc.stop(now + punchDur + 0.03);
+    if (!isEnemy && profile === 'shotgun') {
+      this._noise('lowpass', 720, 0.7, 0.26, 0.18, now);
+      this._noise('bandpass', 1450, 2.2, 0.10, 0.07, now + 0.28);
+      this._noise('bandpass', 1900, 2.5, 0.09, 0.06, now + 0.38);
+    }
   }
 
   // R10 Pillar 1 & 5: High-pressure CO2 fire extinguisher rupture crack + 3.2s pressurized cold gas jet hiss!
@@ -2423,8 +2432,38 @@ export class AudioSystem {
   playReloadComplete() {
     this.onVisualCue(t('cue.reloadDone'), false);
     this._beep(640, 0.055, 0.11, 'triangle');
-    const t = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
-    this._reloadTimers.push(t);
+    const timer = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
+    this._reloadTimers.push(timer);
+  }
+
+  playWeaponSwitch() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('bandpass', 1650, 2.4, 0.10, 0.045, now);
+    this._tone('triangle', 420, 260, 0.08, 0.05, now + 0.03);
+  }
+
+  playMedkitUse() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('highpass', 2400, 0.9, 0.13, 0.26, now);
+    this._tone('sine', 520, 780, 0.09, 0.14, now + 0.08);
+    this._tone('sine', 780, 1040, 0.08, 0.16, now + 0.24);
+  }
+
+  playArmorPlate() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('bandpass', 980, 1.8, 0.14, 0.08, now);
+    this._tone('triangle', 320, 180, 0.12, 0.09, now + 0.05);
+    this._tone('triangle', 680, 520, 0.10, 0.07, now + 0.16);
+  }
+
+  playArmorBreak() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('highpass', 1750, 0.7, 0.22, 0.18, now);
+    this._tone('sawtooth', 940, 210, 0.14, 0.14, now);
   }
 
   playGlassShatter(mode = 'shatter') {

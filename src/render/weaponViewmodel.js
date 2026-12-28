@@ -26,6 +26,7 @@ import { createBeveledBoxGeometry } from '../level/bevelGeo.js';
 import { batchStaticLevelMeshes } from '../level/staticBatcher.js';
 import { updateBarrelHeat } from '../weapon/weaponSystem.js';
 import { computeSuppressorDripStates, SUPPRESSOR_DRIP_ANCHORS } from './weatherFx.js';
+import { createAltWeaponViewmodels } from './altWeaponsAndPickups.js';
 
 export { updateBarrelHeat, computeSuppressorDripStates };
 
@@ -255,6 +256,9 @@ export class WeaponViewmodel {
     this._tmpInvRoot = new THREE.Matrix4();
 
     this._buildRifleAndHands();
+    this.altWeapons = createAltWeaponViewmodels();
+    this.root.add(this.altWeapons.root);
+    this._activeAltId = 'rifle';
   }
 
   _buildRifleAndHands() {
@@ -3621,6 +3625,32 @@ export class WeaponViewmodel {
     const adsY = -0.098;
     const adsZ = -0.275;
 
+    // Switch visible firearm silhouette cleanly (alt models stay hidden at spawn for +0 R50 DC/tri cost!)
+    const activeWepId = weapon.activeWeaponId || 'rifle';
+    if (this._activeAltId !== activeWepId) {
+      this._activeAltId = activeWepId;
+      const isRifle = activeWepId === 'rifle';
+      this.weaponMesh.visible = isRifle;
+      if (this.altWeapons) {
+        this.altWeapons.root.visible = !isRifle;
+        for (const [k, grp] of Object.entries(this.altWeapons.byId)) {
+          grp.visible = k === activeWepId;
+        }
+      }
+    }
+    if (activeWepId === 'shotgun' && this.altWeapons?.shotgunPump) {
+      const pumpProg = weapon.fireCooldown > 0.25 && weapon.fireCooldown < 0.62
+        ? Math.sin(((weapon.fireCooldown - 0.25) / 0.37) * Math.PI)
+        : 0;
+      this.altWeapons.shotgunPump.position.z = -0.34 + pumpProg * 0.085;
+    }
+
+    const swapFrac = weapon.swapTimer > 0 && weapon.swapDuration > 0
+      ? Math.sin(Math.min(1, weapon.swapTimer / weapon.swapDuration) * Math.PI)
+      : 0;
+    const swapDipY = -swapFrac * 0.14;
+    const swapDipPitch = -swapFrac * 0.42;
+
     const kickZ = weapon.recoilPitch * 0.56;
     const kickPitch = weapon.recoilPitch * 1.15;
 
@@ -3643,6 +3673,7 @@ export class WeaponViewmodel {
         - reloadTilt * 0.045
         - this._sprintBlend * 0.055
         - wallEased * 0.06
+        + swapDipY
         + inspPosY,
       hipZ + (adsZ - hipZ) * adsEase
         + kickZ
@@ -3652,6 +3683,7 @@ export class WeaponViewmodel {
     );
     this.root.rotation.set(
       kickPitch
+        + swapDipPitch
         - reloadTilt * 0.22
         - this._swayPitch * 0.65
         - this._sprintBlend * 0.24

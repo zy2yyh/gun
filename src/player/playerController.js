@@ -1,6 +1,7 @@
 // First-person player controller with capsule collision, sprint/crouch/jump, low-ceiling guard, and damage feedback.
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
+import { ARMOR_CONFIG, MEDKIT_CONFIG, computeArmoredDamage } from './defenseAndMeds.js';
 
 // Pure headless surface-material detector for surface-aware footstep acoustics:
 // - 'water': East sunken drainage channel standing water
@@ -52,6 +53,15 @@ export class PlayerController {
     this.yaw = this.spawn.yaw;
     this.pitch = this.spawn.pitch;
     this.hp = this.config.maxHp;
+    this.armor = ARMOR_CONFIG.initialArmor;
+    this.maxArmor = ARMOR_CONFIG.maxArmor;
+    this.armorPlates = ARMOR_CONFIG.initialPlates;
+    this.maxArmorPlates = ARMOR_CONFIG.maxPlates;
+    this.medkits = MEDKIT_CONFIG.initialMedkits;
+    this.maxMedkits = MEDKIT_CONFIG.maxMedkits;
+    this.healFlash = 0;
+    this.armorFlash = 0;
+    this.consumableCooldown = 0;
     this.grounded = true;
     this.crouched = false;
     this.sprinting = false;
@@ -98,13 +108,40 @@ export class PlayerController {
 
   applyDamage(amount, attackerPos = null, immune = false) {
     if (immune || amount <= 0 || this.hp <= 0) return false;
-    this.hp = Math.max(0, this.hp - amount);
-    this.damageFlash = 1.0;
+    const res = computeArmoredDamage(this.hp, this.armor, amount);
+    this.hp = res.nextHp;
+    this.armor = res.nextArmor;
+    this.lastDamageResult = res;
+    this.damageFlash = res.armorDamage > 0 && res.hpDamage < amount * 0.5 ? 0.62 : 1.0;
     this.damageIndicatorTimer = 1.1;
     if (attackerPos) {
       this.lastAttackerPos = { ...attackerPos };
     }
     return true;
+  }
+
+  useMedkit() {
+    if (this.hp <= 0 || this.consumableCooldown > 0) return { used: false, reason: 'busy' };
+    if (this.medkits <= 0) return { used: false, reason: 'empty' };
+    if (this.hp >= this.config.maxHp) return { used: false, reason: 'full' };
+    const before = this.hp;
+    this.medkits -= 1;
+    this.hp = Math.min(this.config.maxHp, this.hp + MEDKIT_CONFIG.healAmount);
+    this.healFlash = 1.0;
+    this.consumableCooldown = MEDKIT_CONFIG.useDuration;
+    return { used: true, restored: Math.round(this.hp - before), remaining: this.medkits };
+  }
+
+  useArmorPlate() {
+    if (this.hp <= 0 || this.consumableCooldown > 0) return { used: false, reason: 'busy' };
+    if (this.armorPlates <= 0) return { used: false, reason: 'empty' };
+    if (this.armor >= this.maxArmor) return { used: false, reason: 'full' };
+    const before = this.armor;
+    this.armorPlates -= 1;
+    this.armor = Math.min(this.maxArmor, this.armor + ARMOR_CONFIG.plateRestore);
+    this.armorFlash = 1.0;
+    this.consumableCooldown = ARMOR_CONFIG.plateUseDuration;
+    return { used: true, restored: Math.round(this.armor - before), remaining: this.armorPlates };
   }
 
   cancelSprint() {
@@ -141,6 +178,9 @@ export class PlayerController {
 
     if (this.standBlockedTimer > 0) this.standBlockedTimer = Math.max(0, this.standBlockedTimer - dt);
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.8);
+    if (this.healFlash > 0) this.healFlash = Math.max(0, this.healFlash - dt * 1.8);
+    if (this.armorFlash > 0) this.armorFlash = Math.max(0, this.armorFlash - dt * 1.8);
+    if (this.consumableCooldown > 0) this.consumableCooldown = Math.max(0, this.consumableCooldown - dt);
     if (this.damageIndicatorTimer > 0) this.damageIndicatorTimer = Math.max(0, this.damageIndicatorTimer - dt);
 
     // 1. Mouse look (scaled by sensitivity and slightly reduced while ADS)
@@ -182,11 +222,12 @@ export class PlayerController {
       !input.fireHeld;
     this.sprinting = wantsSprint;
 
-    let targetSpeed = this.config.walkSpeed;
+    const speedScale = Number.isFinite(Number(input.moveSpeedScale)) ? Number(input.moveSpeedScale) : 1.0;
+    let targetSpeed = this.config.walkSpeed * speedScale;
     if (this.crouched) {
-      targetSpeed = this.config.crouchSpeed;
+      targetSpeed = this.config.crouchSpeed * speedScale;
     } else if (this.sprinting) {
-      targetSpeed = this.config.sprintSpeed;
+      targetSpeed = this.config.sprintSpeed * speedScale;
     }
 
     // World XZ movement vectors from yaw (yaw=0 -> forward = (0, -1), right = (1, 0))

@@ -389,6 +389,8 @@ export class HudManager {
       <div id="hud" class="hidden">
         <div id="objective-markers"></div>
         <div id="damage-vignette" class="damage-vignette"></div>
+        <div id="heal-vignette" class="heal-vignette"></div>
+        <div id="armor-vignette" class="armor-vignette"></div>
         <div id="damage-edge" class="damage-edge"></div>
         <div id="hud-damage-arc" class="damage-arc"><div class="damage-arc-wedge"></div></div>
 
@@ -465,17 +467,35 @@ export class HudManager {
 
         <div id="hud-hint" class="hud-hint hud-peripheral hidden"><div id="pointer-hint" class="pointer-hint lock-hint">${SVG_ICONS.mouse}<span id="pointer-hint-text">${t('hud.pointerHint')}</span></div></div>
 
-        <!-- Bottom-Left Vitals (R24 + R31 4px grid: calm low-distraction is-full at 100 HP, sharp contrast < 100 HP & #hud-stance!) -->
+        <!-- Bottom-Left Vitals (HP + Ballistic Body Armor + Med/Plate Tactical Consumables!) -->
         <div id="hud-health" class="hud-bottom-left hud-peripheral full-hp is-full">
+          <div class="armor-row">
+            <span id="hud-armor-label" class="armor-label">${t('hud.armorLabel')}</span>
+            <span id="hud-armor" class="armor-val">60</span>
+          </div>
+          <div class="armor-bar-track"><div id="hud-armor-fill" class="armor-bar-fill"></div></div>
           <div class="hp-row">
             <span id="hud-stance" class="hud-stance" data-stance="STAND"><span id="stance-indicator" class="stance-pill">${SVG_ICONS.stanceStand}<span class="stance-label">${t('hud.stanceStand')}</span></span></span>
             <span id="hud-hp" class="hp-value">100</span>
           </div>
           <div class="hp-bar-track"><div id="hud-hp-fill" class="hp-bar-fill"></div></div>
+          <div class="supply-pills-row">
+            <span id="hud-med-pill" class="supply-pill med"><kbd>X</kbd><span id="hud-med-label">${t('hud.medShort')}</span><strong id="hud-med-count">×2</strong></span>
+            <span id="hud-plate-pill" class="supply-pill plate"><kbd>B</kbd><span id="hud-plate-label">${t('hud.plateShort')}</span><strong id="hud-plate-count">×1</strong></span>
+          </div>
         </div>
 
-        <!-- Bottom-Right Ballistics (R25 + R37 4px grid: crisp tabular-nums readout, hairline divider, [T] light & fire-mode badge!) -->
+        <!-- Bottom-Right Ballistics (4-Weapon Arsenal Selector + Tabular Ammo Readout!) -->
         <div id="hud-ammo" class="hud-bottom-right hud-peripheral">
+          <div class="weapon-arsenal-row">
+            <span id="hud-weapon-name" class="weapon-name-tag">${t('weapon.rifle.name')}</span>
+            <div id="hud-weapon-slots" class="weapon-slot-bar">
+              <span class="w-slot active" data-slot="1">1</span>
+              <span class="w-slot" data-slot="2">2</span>
+              <span class="w-slot" data-slot="3">3</span>
+              <span class="w-slot" data-slot="4">4</span>
+            </div>
+          </div>
           <div class="ammo-top-row">
             <span id="hud-flashlight" class="flashlight-badge"><span class="fl-dot"></span><span id="hud-flashlight-text">${t('hud.flashlight')}</span></span>
             <span id="hud-firemode" class="firemode-badge tone-nominal" data-tone="nominal"><span id="hud-firemode-code">AUTO</span><span id="hud-firemode-label" class="fm-label">${t('hud.fireAuto')}</span></span>
@@ -761,6 +781,8 @@ export class HudManager {
 
       objectiveMarkers: this.root.querySelector('#objective-markers'),
       damageVignette: this.root.querySelector('#damage-vignette'),
+      healVignette: this.root.querySelector('#heal-vignette'),
+      armorVignette: this.root.querySelector('#armor-vignette'),
       damageEdge: this.root.querySelector('#damage-edge'),
       damageArc: this.root.querySelector('#hud-damage-arc'),
       hudMission: this.root.querySelector('#hud-mission'),
@@ -810,9 +832,20 @@ export class HudManager {
       hpCard: this.root.querySelector('#hud-health'),
       hp: this.root.querySelector('#hud-hp'),
       hpFill: this.root.querySelector('#hud-hp-fill'),
+      armorLabel: this.root.querySelector('#hud-armor-label'),
+      armorVal: this.root.querySelector('#hud-armor'),
+      armorFill: this.root.querySelector('#hud-armor-fill'),
+      medPill: this.root.querySelector('#hud-med-pill'),
+      medLabel: this.root.querySelector('#hud-med-label'),
+      medCount: this.root.querySelector('#hud-med-count'),
+      platePill: this.root.querySelector('#hud-plate-pill'),
+      plateLabel: this.root.querySelector('#hud-plate-label'),
+      plateCount: this.root.querySelector('#hud-plate-count'),
       stanceWrap: this.root.querySelector('#hud-stance'),
       stance: this.root.querySelector('#stance-indicator'),
       ammoCard: this.root.querySelector('#hud-ammo'),
+      weaponNameTag: this.root.querySelector('#hud-weapon-name'),
+      weaponSlotsBar: this.root.querySelector('#hud-weapon-slots'),
       flashlightBadge: this.root.querySelector('#hud-flashlight'),
       fireMode: this.root.querySelector('#hud-firemode'),
       fireModeCode: this.root.querySelector('#hud-firemode-code'),
@@ -1034,6 +1067,18 @@ export class HudManager {
             <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
             <span class="keybind-action">${t('key.space')}</span>
           </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">1-4 / Q</kbd></span>
+            <span class="keybind-action">${t('key.weapons')}</span>
+          </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">X</kbd></span>
+            <span class="keybind-action">${t('key.medkit')}</span>
+          </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">B</kbd></span>
+            <span class="keybind-action">${t('key.armor')}</span>
+          </div>
         </div>
         <div class="keymap-col">
           <div class="keymap-col-title">${t('controls.colCombat')}</div>
@@ -1061,6 +1106,10 @@ export class HudManager {
     if (this.el.pillAlarmText) this.el.pillAlarmText.textContent = t('hud.alarm');
     if (this.el.flashlightText) this.el.flashlightText.textContent = t('hud.flashlight');
     if (this.el.pointerHintText) this.el.pointerHintText.textContent = t('hud.pointerHint');
+    if (this.el.armorLabel) this.el.armorLabel.textContent = t('hud.armorLabel');
+    if (this.el.medLabel) this.el.medLabel.textContent = t('hud.medShort');
+    if (this.el.plateLabel) this.el.plateLabel.textContent = t('hud.plateShort');
+    if (this.el.weaponNameTag) this.el.weaponNameTag.textContent = t('weapon.rifle.name');
     this._lastStance = '';
     this._lastInteractText = '';
     this._syncFireMode();
@@ -1223,6 +1272,8 @@ export class HudManager {
     this.el.hitmarker.classList.remove('visible', 'headshot', 'kill');
     this.el.toast.classList.remove('visible');
     this.el.damageVignette.style.opacity = '0';
+    if (this.el.healVignette) this.el.healVignette.style.opacity = '0';
+    if (this.el.armorVignette) this.el.armorVignette.style.opacity = '0';
     if (this.el.damageEdge) this.el.damageEdge.style.opacity = '0';
     this.el.damageArc.style.opacity = '0';
     this.el.extractionBanner.classList.add('hidden');
@@ -1453,6 +1504,35 @@ export class HudManager {
     this.el.hpFill.style.width = `${Math.max(0, Math.min(100, player.hp))}%`;
     this.el.hpFill.classList.toggle('low', hpState.isLow || hpPulse.tier === 'critical');
     this.el.hpFill.classList.toggle('warn', hpState.isWarn || hpPulse.tier === 'caution');
+
+    // Ballistic Body Armor bar & Medkit / Armor Plate counters
+    const apVal = Math.max(0, Math.ceil(Number(player.armor) || 0));
+    const apMax = Math.max(1, Number(player.maxArmor) || 100);
+    if (this.el.armorVal) {
+      this.el.armorVal.textContent = String(apVal);
+      this.el.armorVal.classList.toggle('broken', apVal <= 0);
+    }
+    if (this.el.armorFill) {
+      this.el.armorFill.style.width = `${Math.max(0, Math.min(100, (apVal / apMax) * 100))}%`;
+    }
+    if (this.el.medCount) this.el.medCount.textContent = `×${player.medkits ?? 0}`;
+    if (this.el.medPill) this.el.medPill.classList.toggle('empty', (player.medkits ?? 0) <= 0);
+    if (this.el.plateCount) this.el.plateCount.textContent = `×${player.armorPlates ?? 0}`;
+    if (this.el.platePill) this.el.platePill.classList.toggle('empty', (player.armorPlates ?? 0) <= 0);
+    if (this.el.healVignette) this.el.healVignette.style.opacity = String((player.healFlash || 0) * 0.34);
+    if (this.el.armorVignette) this.el.armorVignette.style.opacity = String((player.armorFlash || 0) * 0.30);
+
+    // Active Weapon & 4-Slot Indicator
+    const wepKey = weapon.config?.nameKey || 'weapon.rifle.name';
+    if (this.el.weaponNameTag) {
+      this.el.weaponNameTag.textContent = t(wepKey);
+    }
+    if (this.el.weaponSlotsBar) {
+      const curSlot = String(weapon.config?.slot || 1);
+      this.el.weaponSlotsBar.querySelectorAll('.w-slot').forEach((node) => {
+        node.classList.toggle('active', node.dataset.slot === curSlot);
+      });
+    }
 
     const stanceInfo = formatStanceReadout(Boolean(player.crouched), Boolean(player.sprinting));
     if (stanceInfo.code !== this._lastStance) {

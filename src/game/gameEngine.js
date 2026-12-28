@@ -27,12 +27,14 @@ import {
   isUnderMetalCanopy,
 } from '../level/livingWorld.js';
 import { PlayerController, detectFootstepSurface } from '../player/playerController.js';
+import { SupplyPickupManager } from '../player/defenseAndMeds.js';
 import { WeaponSystem } from '../weapon/weaponSystem.js';
 import { MissionSystem, MISSION_OUTCOME } from '../mission/missionSystem.js';
 import { EnemyAgent } from '../enemy/enemyLogic.js';
 import { EnemyView } from '../enemy/enemyView.js';
 import { GameRenderer } from '../render/renderer.js';
 import { computeSuppressorRainSteamIntensity } from '../render/weaponViewmodel.js';
+import { createSupplyPickupVisuals } from '../render/altWeaponsAndPickups.js';
 import { AudioSystem } from '../audio/audioSystem.js';
 import { HudManager } from '../ui/hud.js';
 
@@ -115,6 +117,12 @@ export class GameEngine {
     this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
     this.weapon = new WeaponSystem(GAME_CONFIG.weapon);
     this.mission = new MissionSystem(GAME_CONFIG.mission);
+    this.supplyPickups = new SupplyPickupManager();
+    this.supplyVisuals = createSupplyPickupVisuals(this.supplyPickups.items);
+    this.renderer.scene.add(this.supplyVisuals.group);
+    if (this.levelHandles?.reflectionHideList) {
+      this.levelHandles.reflectionHideList.push(this.supplyVisuals.group);
+    }
     this._unsubSignLang = onLangChange((lang) => {
       syncLevelSignLanguage(this.levelHandles, this.mission, lang);
     });
@@ -399,6 +407,8 @@ export class GameEngine {
     this.mission.reset();
     this.player.reset();
     this.weapon.reset();
+    this.supplyPickups?.reset();
+    this.supplyVisuals?.sync(this.supplyPickups.items, 0);
     this.audio.resetLoops();
     this.renderer.clearEffects();
     this.renderer.setFlashlightState(false, false);
@@ -440,7 +450,7 @@ export class GameEngine {
 
     const inputState = this.input.consumeFrameState();
 
-    // 1. Weapon update (may cancel sprint on fire, handles KeyT flashlight & KeyV weapon inspection)
+    // 1. Weapon update (4-weapon switching 1-4/Q/wheel, ADS, reload, flashlight & inspect)
     const forceAdsLock = Boolean(this._benchConfig?.forceAds);
     const weaponRes = this.weapon.update(dt, {
       fireHeld: inputState.fireHeld,
@@ -449,12 +459,19 @@ export class GameEngine {
       reloadPressed: inputState.reloadPressed,
       flashlightToggled: inputState.flashlightToggled,
       inspectPressed: inputState.inspectPressed,
+      weaponSlotPressed: inputState.weaponSlotPressed,
+      quickSwapPressed: inputState.quickSwapPressed,
+      weaponCycleDelta: inputState.weaponCycleDelta,
       isSprinting: this.player.sprinting,
     });
     if (forceAdsLock) {
       this.weapon.adsBlend = 1.0;
     }
 
+    if (weaponRes.weaponSwitched) {
+      this.audio.playWeaponSwitch?.();
+      this.hud.showToast(t('toast.weaponSwitched', { name: t(this.weapon.config.nameKey || 'weapon.rifle.name') }), 1.2);
+    }
     if (weaponRes.flashlightToggled) {
       this.audio.playFlashlightToggle?.(weaponRes.flashlightOn);
       this.renderer.setFlashlightState?.(weaponRes.flashlightOn, isPositionIndoors(this.player.position));
@@ -472,7 +489,32 @@ export class GameEngine {
     if (weaponRes.reloadCompleted) this.audio.playReloadComplete();
     if (weaponRes.emptyClicked) this.audio.playEmptyClick();
 
-    // 2. Player movement & capsule collision
+    // 1b. Tactical Med-Injector (X) & Ballistic Armor Plate (B) consumables
+    if (inputState.useMedkitPressed) {
+      const medRes = this.player.useMedkit();
+      if (medRes.used) {
+        this.audio.playMedkitUse?.();
+        this.hud.showToast(t('toast.medUsed', { amount: medRes.restored }), 1.8);
+      } else if (medRes.reason === 'full') {
+        this.hud.showToast(t('toast.medFull'), 1.2);
+      } else if (medRes.reason === 'empty') {
+        this.hud.showToast(t('toast.medEmpty'), 1.6);
+      }
+    }
+    if (inputState.useArmorPlatePressed) {
+      const plateRes = this.player.useArmorPlate();
+      if (plateRes.used) {
+        this.audio.playArmorPlate?.();
+        this.hud.showToast(t('toast.plateUsed', { amount: plateRes.restored }), 1.8);
+      } else if (plateRes.reason === 'full') {
+        this.hud.showToast(t('toast.plateFull'), 1.2);
+      } else if (plateRes.reason === 'empty') {
+        this.hud.showToast(t('toast.plateEmpty'), 1.6);
+      }
+    }
+
+    // 2. Player movement & capsule collision (with per-weapon mobility speed scaling)
+    inputState.moveSpeedScale = this.weapon.getMoveSpeedScale();
     const playerEvents = this.player.update(dt, inputState, this.collisionWorld, this.settings);
     if (playerEvents.standBlocked) {
       this.hud.showToast(t('toast.lowCeiling'), 1.4);
@@ -481,6 +523,28 @@ export class GameEngine {
       const footSurf = this._detectPlayerFootSurface();
       this.audio.playFootstep(footSurf, this.player.sprinting || playerEvents.landedHard);
       this.levelHandles.livingWorld?.onPlayerFootstep(this.player.position, this.player.yaw);
+    }
+
+    // 2b. Battlefield Medkit & Armor Crate touch collection
+    const picked = this.supplyPickups?.tryCollectNear(this.player.position, this.player);
+    if (picked) {
+      if (picked.kind === 'medkit') {
+        this.audio.playMedkitUse?.();
+        this.hud.showToast(
+          picked.mode === 'stock'
+            ? t('toast.pickupMedStock')
+            : t('toast.pickupMedHeal', { amount: picked.amount }),
+          1.8
+        );
+      } else {
+        this.audio.playArmorPlate?.();
+        this.hud.showToast(
+          picked.mode === 'instant'
+            ? t('toast.pickupArmorInstant', { amount: picked.amount })
+            : t('toast.pickupArmorStock'),
+          1.8
+        );
+      }
     }
 
     // 3. Player firing hitscan + muzzle wall-occlusion check
@@ -541,6 +605,10 @@ export class GameEngine {
           );
           if (applied) {
             this.audio.playPlayerHit();
+            if (this.player.lastDamageResult?.armorBroken) {
+              this.audio.playArmorBreak?.();
+              this.hud.showToast(t('toast.armorBroken'), 2.2);
+            }
           }
         } else {
           this.renderer.spawnImpact(shot.endPoint, { x: 0, y: 1, z: 0 }, false, 'concrete');
@@ -592,7 +660,11 @@ export class GameEngine {
     const playerIndoors = isPositionIndoors(this.player.position);
     const inTunnel = playerIndoors && this.player.position.z >= 45.0 && this.player.position.z <= 54.0 && Math.abs(this.player.position.x) <= 7.2;
     const zoneTag = inTunnel ? 'tunnel' : isPositionInControlRoom(this.player.position) ? 'control' : 'plaza';
-    this.audio.playShot(false, { isIndoors: playerIndoors, zoneTag });
+    this.audio.playShot(false, {
+      isIndoors: playerIndoors,
+      zoneTag,
+      weaponProfile: this.weapon.config.audioProfile || 'rifle',
+    });
     this._shotBurstCount = (this._shotBurstTimer > 0 ? (this._shotBurstCount || 0) : 0) + 1;
     this._shotBurstTimer = 1.25;
     if (!playerIndoors && this._shotBurstCount >= 2) {
@@ -602,20 +674,20 @@ export class GameEngine {
     this.player.applyRecoilKick(weaponRes.recoilKickPitch, weaponRes.recoilKickYaw);
 
     const eye = this.player.getEyePosition();
-    const baseDir = this.player.getLookDirection(weaponRes.shotSpreadY, weaponRes.shotSpreadX);
-    const maxRange = GAME_CONFIG.weapon.maxRange;
+    const maxRange = this.weapon.config.maxRange || GAME_CONFIG.weapon.maxRange;
 
     // Notify enemies within 25m of gunfire
     for (const entry of this.enemies) {
       entry.agent.notifyGunshot(this.player.position);
     }
 
-    // Primary ray from crosshair
-    const wallHit = this.collisionWorld.raycast(eye, baseDir, maxRange, 'bullets');
-    const wallDist = wallHit ? wallHit.distance : maxRange;
+    const muzzleWorld = this.renderer.getMuzzleWorldPosition();
+    const pellets =
+      Array.isArray(weaponRes.pellets) && weaponRes.pellets.length > 0
+        ? weaponRes.pellets
+        : [{ spreadX: weaponRes.shotSpreadX || 0, spreadY: weaponRes.shotSpreadY || 0 }];
 
     // Extra muzzle wall-occlusion check when barrel is right against a wall/cover
-    const muzzleWorld = this.renderer.getMuzzleWorldPosition();
     const eyeToMuzzleVec = {
       x: muzzleWorld.x - eye.x,
       y: muzzleWorld.y - eye.y,
@@ -639,7 +711,7 @@ export class GameEngine {
       }
     }
 
-    const handleWorldBulletHit = (hit) => {
+    const handleWorldBulletHit = (hit, suppressImpactAudio = false) => {
       let fxSurface = hit.surface;
       let playedCustomAudio = false;
       if (hit.collider?.meta?.destructible) {
@@ -673,7 +745,6 @@ export class GameEngine {
             this.renderer.emitCo2VentPuffs?.(res.pos, res.ventDir, 1.0, 8);
             playedCustomAudio = true;
           } else {
-            // Repeat hits on already-ruptured CO2 cylinder emit metallic sparks cleanly without duplicating vents!
             fxSurface = 'metal';
           }
         } else if (hit.collider.meta.destructible === 'cctv_camera') {
@@ -698,7 +769,7 @@ export class GameEngine {
       }
       this.renderer.spawnTracer(muzzleWorld, hit.point, false, this.player.position.y);
       this.renderer.spawnImpact(hit.point, hit.normal, false, fxSurface, this.player.position.y + 0.03);
-      if (!playedCustomAudio) {
+      if (!playedCustomAudio && !suppressImpactAudio) {
         this.audio.playImpact?.(fxSurface);
       }
     };
@@ -708,83 +779,97 @@ export class GameEngine {
       return;
     }
 
-    // Check alive enemy segmented hitboxes up to nearest wall distance
-    let bestEnemyHit = null;
-    let bestEnemyEntry = null;
-    for (const entry of this.enemies) {
-      const hit = entry.agent.raycastHit(eye, baseDir, wallDist);
-      if (hit && (!bestEnemyHit || hit.distance < bestEnemyHit.distance)) {
-        bestEnemyHit = hit;
-        bestEnemyEntry = entry;
+    let anyEnemyHit = false;
+    let anyHeadshot = false;
+    let anyKill = false;
+    for (let pi = 0; pi < pellets.length; pi += 1) {
+      const pellet = pellets[pi];
+      const baseDir = this.player.getLookDirection(pellet.spreadY, pellet.spreadX);
+      const wallHit = this.collisionWorld.raycast(eye, baseDir, maxRange, 'bullets');
+      const wallDist = wallHit ? wallHit.distance : maxRange;
+
+      let bestEnemyHit = null;
+      let bestEnemyEntry = null;
+      for (const entry of this.enemies) {
+        const hit = entry.agent.raycastHit(eye, baseDir, wallDist);
+        if (hit && (!bestEnemyHit || hit.distance < bestEnemyHit.distance)) {
+          bestEnemyHit = hit;
+          bestEnemyEntry = entry;
+        }
+      }
+
+      const targetPoint = bestEnemyHit
+        ? bestEnemyHit.point
+        : wallHit
+          ? wallHit.point
+          : {
+              x: eye.x + baseDir.x * Math.min(80, maxRange),
+              y: eye.y + baseDir.y * Math.min(80, maxRange),
+              z: eye.z + baseDir.z * Math.min(80, maxRange),
+            };
+
+      const mDx = targetPoint.x - muzzleWorld.x;
+      const mDy = targetPoint.y - muzzleWorld.y;
+      const mDz = targetPoint.z - muzzleWorld.z;
+      const mDist = Math.hypot(mDx, mDy, mDz);
+      if (bestEnemyHit && mDist > 0.1) {
+        const muzzleRayHit = this.collisionWorld.raycast(
+          muzzleWorld,
+          { x: mDx / mDist, y: mDy / mDist, z: mDz / mDist },
+          Math.min(mDist - 0.08, this.weapon.config.muzzleWallCheckDist || GAME_CONFIG.weapon.muzzleWallCheckDist),
+          'bullets'
+        );
+        if (muzzleRayHit) {
+          handleWorldBulletHit(muzzleRayHit, pi > 0);
+          continue;
+        }
+      }
+
+      if (bestEnemyHit) {
+        const dmg = this.weapon.getDamageForPart(bestEnemyHit.part);
+        const dmgRes = bestEnemyHit.enemy.takeDamage(dmg, this.player.position, baseDir, bestEnemyHit.part);
+        const isHead = bestEnemyHit.part === 'head';
+        anyEnemyHit = true;
+        if (isHead) anyHeadshot = true;
+        if (dmgRes.killed) anyKill = true;
+        bestEnemyEntry?.view.addWound?.(bestEnemyHit.point, bestEnemyHit.normal, bestEnemyHit.part, baseDir);
+        this.renderer.spawnTracer(muzzleWorld, bestEnemyHit.point, false, this.player.position.y);
+        this.renderer.spawnImpact(
+          bestEnemyHit.point,
+          bestEnemyHit.normal,
+          true,
+          isHead ? 'enemy_head' : 'enemy',
+          bestEnemyHit.enemy.position.y + 0.03
+        );
+        if (pi === 0) {
+          const behindWallHit = this.collisionWorld.raycast(bestEnemyHit.point, baseDir, 4.6, 'movement');
+          if (behindWallHit) {
+            this.renderer.spawnBloodSplatter(behindWallHit.point, behindWallHit.normal, isHead ? 1.25 : 0.95);
+          }
+          this.renderer.spawnBloodSplatter(
+            {
+              x: bestEnemyHit.point.x + baseDir.x * 0.35 + (Math.random() - 0.5) * 0.25,
+              y: bestEnemyHit.enemy.position.y + 0.025,
+              z: bestEnemyHit.point.z + baseDir.z * 0.35 + (Math.random() - 0.5) * 0.25,
+            },
+            { x: 0, y: 1, z: 0 },
+            0.55
+          );
+        }
+      } else if (wallHit) {
+        handleWorldBulletHit(wallHit, pi > 1);
+      } else {
+        this.renderer.spawnTracer(muzzleWorld, targetPoint, false, this.player.position.y);
       }
     }
 
-    // Also verify clear line from muzzle to hit point so corners right at the muzzle still block shots
-    const targetPoint = bestEnemyHit
-      ? bestEnemyHit.point
-      : wallHit
-        ? wallHit.point
-        : {
-            x: eye.x + baseDir.x * 80,
-            y: eye.y + baseDir.y * 80,
-            z: eye.z + baseDir.z * 80,
-          };
-
-    const mDx = targetPoint.x - muzzleWorld.x;
-    const mDy = targetPoint.y - muzzleWorld.y;
-    const mDz = targetPoint.z - muzzleWorld.z;
-    const mDist = Math.hypot(mDx, mDy, mDz);
-    if (bestEnemyHit && mDist > 0.1) {
-      const muzzleRayHit = this.collisionWorld.raycast(
-        muzzleWorld,
-        { x: mDx / mDist, y: mDy / mDist, z: mDz / mDist },
-        Math.min(mDist - 0.08, GAME_CONFIG.weapon.muzzleWallCheckDist),
-        'bullets'
-      );
-      if (muzzleRayHit) {
-        handleWorldBulletHit(muzzleRayHit);
-        return;
+    if (anyEnemyHit) {
+      this.weapon.recordHit(anyKill);
+      this.hud.triggerHitmarker(anyHeadshot, anyKill);
+      this.audio.playHit(anyHeadshot, anyKill);
+      if (anyKill) {
+        this.hud.showToast(anyHeadshot ? t('toast.killHead') : t('toast.killBody'), 1.4);
       }
-    }
-
-    if (bestEnemyHit) {
-      const dmg = this.weapon.getDamageForPart(bestEnemyHit.part);
-      const dmgRes = bestEnemyHit.enemy.takeDamage(dmg, this.player.position, baseDir, bestEnemyHit.part);
-      this.weapon.recordHit(dmgRes.killed);
-      const isHead = bestEnemyHit.part === 'head';
-      this.hud.triggerHitmarker(isHead, Boolean(dmgRes.killed));
-      this.audio.playHit(isHead, dmgRes.killed);
-      // Attach real 3D bullet-hole & crimson blood-stain decal directly onto the struck body part + flinch!
-      bestEnemyEntry?.view.addWound?.(bestEnemyHit.point, bestEnemyHit.normal, bestEnemyHit.part, baseDir);
-      this.renderer.spawnTracer(muzzleWorld, bestEnemyHit.point, false, this.player.position.y);
-      this.renderer.spawnImpact(
-        bestEnemyHit.point,
-        bestEnemyHit.normal,
-        true,
-        isHead ? 'enemy_head' : 'enemy',
-        bestEnemyHit.enemy.position.y + 0.03
-      );
-      // Project arterial exit blood splatter onto wall behind enemy + blood droplets onto floor beneath!
-      const behindWallHit = this.collisionWorld.raycast(bestEnemyHit.point, baseDir, 4.6, 'movement');
-      if (behindWallHit) {
-        this.renderer.spawnBloodSplatter(behindWallHit.point, behindWallHit.normal, isHead ? 1.25 : 0.95);
-      }
-      this.renderer.spawnBloodSplatter(
-        {
-          x: bestEnemyHit.point.x + baseDir.x * 0.35 + (Math.random() - 0.5) * 0.25,
-          y: bestEnemyHit.enemy.position.y + 0.025,
-          z: bestEnemyHit.point.z + baseDir.z * 0.35 + (Math.random() - 0.5) * 0.25,
-        },
-        { x: 0, y: 1, z: 0 },
-        0.55
-      );
-      if (dmgRes.killed) {
-        this.hud.showToast(isHead ? t('toast.killHead') : t('toast.killBody'), 1.4);
-      }
-    } else if (wallHit) {
-      handleWorldBulletHit(wallHit);
-    } else {
-      this.renderer.spawnTracer(muzzleWorld, targetPoint, false, this.player.position.y);
     }
   }
 
@@ -998,6 +1083,9 @@ export class GameEngine {
 
     for (const entry of this.enemies) {
       entry.view.sync(this.visualTime, isFrozen);
+    }
+    if (this.supplyVisuals && this.supplyPickups) {
+      this.supplyVisuals.sync(this.supplyPickups.items, isFrozen ? 0 : this.visualTime);
     }
 
     if (this.phase === 'menu') {
