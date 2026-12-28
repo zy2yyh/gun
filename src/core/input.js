@@ -21,6 +21,7 @@ export class InputManager {
       firePress: false,
       flashlightToggle: false,
       inspect: false,
+      gadgetKey: null,
     };
 
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -76,6 +77,7 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.gadgetKey = null;
   }
 
   requestPointerLock() {
@@ -132,6 +134,7 @@ export class InputManager {
       firePressed: this._edgeQueue.firePress,
       flashlightToggled: this._edgeQueue.flashlightToggle,
       inspectPressed: this._edgeQueue.inspect,
+      gadgetPressed: this._edgeQueue.gadgetKey,
       lookDeltaX: look.dx + arrowYaw * 14,
       lookDeltaY: look.dy + arrowPitch * 10,
     };
@@ -143,6 +146,7 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.gadgetKey = null;
 
     return state;
   }
@@ -173,6 +177,12 @@ export class InputManager {
       if (code === 'KeyF') this._edgeQueue.firePress = true;
       if (code === 'KeyT') this._edgeQueue.flashlightToggle = true;
       if (code === 'KeyV') this._edgeQueue.inspect = true;
+      if (code === 'KeyG') this._edgeQueue.gadgetKey = 'frag';
+      if (code === 'KeyZ') this._edgeQueue.gadgetKey = 'smoke';
+      if (code === 'KeyX') this._edgeQueue.gadgetKey = 'flash';
+      if (code === 'KeyK') this._edgeQueue.gadgetKey = 'stim';
+      if (code === 'KeyJ') this._edgeQueue.gadgetKey = 'emp';
+      if (code === 'KeyL') this._edgeQueue.gadgetKey = 'mine';
     }
     this.keys.add(code);
   }

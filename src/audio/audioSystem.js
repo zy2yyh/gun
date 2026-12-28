@@ -2423,8 +2423,57 @@ export class AudioSystem {
   playReloadComplete() {
     this.onVisualCue(t('cue.reloadDone'), false);
     this._beep(640, 0.055, 0.11, 'triangle');
-    const t = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
-    this._reloadTimers.push(t);
+    const timer = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
+    this._reloadTimers.push(timer);
+  }
+
+  playGadgetThrow() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('bandpass', 720, 1.2, 0.14, 0.09, now);
+    this._tone('triangle', 380, 190, 0.08, 0.08, now);
+  }
+
+  playFragExplosion() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('lowpass', 580, 0.6, 0.42, 0.55, now);
+    this._tone('sine', 110, 26, 0.36, 0.48, now);
+  }
+
+  playSmokeHiss() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('bandpass', 2200, 0.8, 0.22, 0.85, now);
+    this._tone('triangle', 620, 240, 0.10, 0.12, now);
+  }
+
+  playFlashbangPop() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('highpass', 1800, 0.7, 0.34, 0.18, now);
+    this._tone('sine', 3800, 3600, 0.09, 0.65, now + 0.02);
+  }
+
+  playEmpPulse() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._tone('sawtooth', 980, 95, 0.24, 0.42, now);
+    this._noise('bandpass', 2600, 2.2, 0.18, 0.28, now + 0.05);
+  }
+
+  playStimInject() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._noise('highpass', 2600, 1.0, 0.14, 0.24, now);
+    this._tone('sine', 480, 960, 0.11, 0.22, now + 0.05);
+  }
+
+  playMineDeploy() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._tone('square', 840, 1180, 0.08, 0.06, now);
+    this._tone('square', 1180, 1480, 0.07, 0.05, now + 0.11);
   }
 
   playGlassShatter(mode = 'shatter') {

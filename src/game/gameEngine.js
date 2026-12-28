@@ -35,6 +35,8 @@ import { GameRenderer } from '../render/renderer.js';
 import { computeSuppressorRainSteamIntensity } from '../render/weaponViewmodel.js';
 import { AudioSystem } from '../audio/audioSystem.js';
 import { HudManager } from '../ui/hud.js';
+import { TacticalGadgetSystem } from '../gameplay/tacticalGadgets.js';
+import { createGadgetVisuals } from '../render/gadgetVisuals.js';
 
 const SETTINGS_STORAGE_KEY = 'gun_m1_settings_v1';
 
@@ -115,6 +117,13 @@ export class GameEngine {
     this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
     this.weapon = new WeaponSystem(GAME_CONFIG.weapon);
     this.mission = new MissionSystem(GAME_CONFIG.mission);
+    this.gadgets = new TacticalGadgetSystem();
+    this.gadgetVisuals = createGadgetVisuals(this.gadgets.supplies);
+    this.renderer.scene.add(this.gadgetVisuals.group);
+    if (this.levelHandles?.reflectionHideList) {
+      this.levelHandles.reflectionHideList.push(this.gadgetVisuals.group);
+    }
+    this._flashBlindOverlay = 0;
     this._unsubSignLang = onLangChange((lang) => {
       syncLevelSignLanguage(this.levelHandles, this.mission, lang);
     });
@@ -399,6 +408,9 @@ export class GameEngine {
     this.mission.reset();
     this.player.reset();
     this.weapon.reset();
+    this.gadgets?.reset();
+    this._flashBlindOverlay = 0;
+    this.gadgetVisuals?.sync(this.gadgets, 0);
     this.audio.resetLoops();
     this.renderer.clearEffects();
     this.renderer.setFlashlightState(false, false);
@@ -440,7 +452,7 @@ export class GameEngine {
 
     const inputState = this.input.consumeFrameState();
 
-    // 1. Weapon update (may cancel sprint on fire, handles KeyT flashlight & KeyV weapon inspection)
+    // 1. Weapon update (with Adrenaline Stim reload & recoil boost when active)
     const forceAdsLock = Boolean(this._benchConfig?.forceAds);
     const weaponRes = this.weapon.update(dt, {
       fireHeld: inputState.fireHeld,
@@ -449,6 +461,8 @@ export class GameEngine {
       reloadPressed: inputState.reloadPressed,
       flashlightToggled: inputState.flashlightToggled,
       inspectPressed: inputState.inspectPressed,
+      reloadSpeedScale: this.gadgets?.getReloadSpeedScale?.() || 1.0,
+      recoilScale: this.gadgets?.getRecoilScale?.() || 1.0,
       isSprinting: this.player.sprinting,
     });
     if (forceAdsLock) {
@@ -472,7 +486,39 @@ export class GameEngine {
     if (weaponRes.reloadCompleted) this.audio.playReloadComplete();
     if (weaponRes.emptyClicked) this.audio.playEmptyClick();
 
-    // 2. Player movement & capsule collision
+    // 1b. Tactical Gadgets input (G Frag, Z Smoke, X Flash, K Stim, J EMP, L Tripwire Mine)
+    if (inputState.gadgetPressed && this.gadgets) {
+      const gk = inputState.gadgetPressed;
+      if (gk === 'stim') {
+        const res = this.gadgets.useAdrenaline(this.player);
+        if (res.ok) {
+          this.audio.playStimInject?.();
+          this.hud.showToast(t('toast.stimUsed', { heal: res.healed }), 2.0);
+        } else if (res.reason === 'empty') {
+          this.hud.showToast(t('toast.gadgetEmpty'), 1.5);
+        }
+      } else if (gk === 'mine') {
+        const res = this.gadgets.deployTripMine(this.player.position, this.player.yaw);
+        if (res.ok) {
+          this.audio.playMineDeploy?.();
+          this.hud.showToast(t('toast.mineDeployed'), 1.8);
+        } else if (res.reason === 'empty') {
+          this.hud.showToast(t('toast.gadgetEmpty'), 1.5);
+        }
+      } else {
+        const res = this.gadgets.throwProjectile(gk, this.player.getEyePosition(), this.player.getLookDirection());
+        if (res.ok) {
+          this.audio.playGadgetThrow?.();
+          const toastKey = gk === 'frag' ? 'toast.fragThrow' : gk === 'smoke' ? 'toast.smokeThrow' : gk === 'flash' ? 'toast.flashThrow' : 'toast.empThrow';
+          this.hud.showToast(t(toastKey), 1.6);
+        } else if (res.reason === 'empty') {
+          this.hud.showToast(t('toast.gadgetEmpty'), 1.5);
+        }
+      }
+    }
+
+    // 2. Player movement & capsule collision (with Adrenaline speed boost!)
+    inputState.moveSpeedScale = this.gadgets?.getSpeedScale?.() || 1.0;
     const playerEvents = this.player.update(dt, inputState, this.collisionWorld, this.settings);
     if (playerEvents.standBlocked) {
       this.hud.showToast(t('toast.lowCeiling'), 1.4);
@@ -481,6 +527,49 @@ export class GameEngine {
       const footSurf = this._detectPlayerFootSurface();
       this.audio.playFootstep(footSurf, this.player.sprinting || playerEvents.landedHard);
       this.levelHandles.livingWorld?.onPlayerFootstep(this.player.position, this.player.yaw);
+    }
+
+    // 2b. Update tactical gadget simulation, detonations, and supply pickups
+    if (this._flashBlindOverlay > 0) this._flashBlindOverlay = Math.max(0, this._flashBlindOverlay - dt * 1.4);
+    if (this.gadgets) {
+      const sup = this.gadgets.tryCollectSupplies(this.player.position);
+      if (sup) {
+        this.audio.playMineDeploy?.();
+        const names = sup.added.map((id) => t(`gadget.${id}`)).join(' + ');
+        this.hud.showToast(t('toast.gadgetSupply', { items: names }), 1.8);
+      }
+      const gEvents = this.gadgets.update(dt, {
+        collisionWorld: this.collisionWorld,
+        enemies: this.enemies,
+        playerPos: this.player.position,
+      });
+      for (const ge of gEvents) {
+        if (ge.type === 'frag_detonated') {
+          this.audio.playFragExplosion?.();
+          this.renderer.spawnImpact(ge.pos, { x: 0, y: 1, z: 0 }, false, 'electric', ge.pos.y);
+          if (ge.kills > 0) {
+            for (let k = 0; k < ge.kills; k += 1) this.weapon.kills += 1;
+            this.hud.triggerHitmarker(false, true);
+            this.hud.showToast(t('toast.killBody'), 1.5);
+          }
+        } else if (ge.type === 'smoke_deployed') {
+          this.audio.playSmokeHiss?.();
+        } else if (ge.type === 'flash_detonated') {
+          this.audio.playFlashbangPop?.();
+          if (ge.playerFlash > 0) this._flashBlindOverlay = Math.max(this._flashBlindOverlay, ge.playerFlash);
+          if (ge.blindedCount > 0) this.hud.showToast(t('toast.flashHit', { count: ge.blindedCount }), 2.0);
+        } else if (ge.type === 'emp_detonated') {
+          this.audio.playEmpPulse?.();
+          if (ge.jammedCount > 0) this.hud.showToast(t('toast.empHit', { count: ge.jammedCount }), 2.0);
+        } else if (ge.type === 'mine_detonated') {
+          this.audio.playFragExplosion?.();
+          if (ge.kills > 0) {
+            for (let k = 0; k < ge.kills; k += 1) this.weapon.kills += 1;
+            this.hud.triggerHitmarker(false, true);
+            this.hud.showToast(t('toast.mineTriggered', { kills: ge.kills }), 2.0);
+          }
+        }
+      }
     }
 
     // 3. Player firing hitscan + muzzle wall-occlusion check
@@ -509,6 +598,7 @@ export class GameEngine {
         collisionWorld: this.collisionWorld,
         playerFlashlightOn: this.weapon.flashlightOn,
         playerLookDir,
+        smokeClouds: this.gadgets?.smokeClouds || null,
       });
 
       if (eEvents.bloodDrop) {
@@ -999,6 +1089,9 @@ export class GameEngine {
     for (const entry of this.enemies) {
       entry.view.sync(this.visualTime, isFrozen);
     }
+    if (this.gadgetVisuals && this.gadgets) {
+      this.gadgetVisuals.sync(this.gadgets, isFrozen ? 0 : this.visualTime);
+    }
 
     if (this.phase === 'menu') {
       // Smooth cursor parallax + rule-of-thirds asymmetric framing over wet spillway & dam!
@@ -1081,6 +1174,8 @@ export class GameEngine {
         zoneName: translateZoneName(getZoneNameAt(this.player.position, this.levelData.zones)),
         fps: this.loop.fps,
         interactHint: this.currentInteractHint,
+        gadgets: this.gadgets,
+        flashBlind: this._flashBlindOverlay || 0,
         objectiveMarkers: this._buildObjectiveMarkers(),
         pointerLocked: this.input.pointerLocked,
         isDeparture: this.phase === 'departure',

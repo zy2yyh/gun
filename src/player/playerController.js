@@ -182,11 +182,12 @@ export class PlayerController {
       !input.fireHeld;
     this.sprinting = wantsSprint;
 
-    let targetSpeed = this.config.walkSpeed;
+    const speedScale = Number.isFinite(Number(input.moveSpeedScale)) ? Number(input.moveSpeedScale) : 1.0;
+    let targetSpeed = this.config.walkSpeed * speedScale;
     if (this.crouched) {
-      targetSpeed = this.config.crouchSpeed;
+      targetSpeed = this.config.crouchSpeed * speedScale;
     } else if (this.sprinting) {
-      targetSpeed = this.config.sprintSpeed;
+      targetSpeed = this.config.sprintSpeed * speedScale;
     }
 
     // World XZ movement vectors from yaw (yaw=0 -> forward = (0, -1), right = (1, 0))

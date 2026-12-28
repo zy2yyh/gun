@@ -3,6 +3,7 @@
 
 import { GAME_CONFIG, createSeededRng } from '../config/gameConfig.js';
 import { rayIntersectAABB } from '../physics/collision.js';
+import { isLineBlockedBySmoke } from '../gameplay/tacticalGadgets.js';
 
 export const ENEMY_STATE = {
   PATROL: 'patrol',
@@ -323,6 +324,8 @@ export class EnemyAgent {
     this.deathFall = null;
     this.hitFlashTimer = 0;
     this.hitFlinchTimer = 0;
+    this.blindTimer = 0;
+    this.empJammedTimer = 0;
     this.hitFlinchDir = null;
     this.lowHpStaggerTimer = 0;
     this.lowHpStaggerTriggered = false;
@@ -509,6 +512,20 @@ export class EnemyAgent {
     }
   }
 
+  applyFlashBlind(duration = 4.5) {
+    if (!this.isAlive()) return;
+    this.blindTimer = Math.max(this.blindTimer || 0, duration);
+    this.hitFlinchTimer = Math.max(this.hitFlinchTimer || 0, 0.35);
+    this.burstShotsRemaining = 0;
+    this.sightDelayTimer = this.config.firstSightDelay;
+  }
+
+  applyEmpJam(duration = 6.5) {
+    if (!this.isAlive()) return;
+    this.empJammedTimer = Math.max(this.empJammedTimer || 0, duration);
+    this.burstShotsRemaining = 0;
+  }
+
   canSeePlayer(playerEyePos, collisionWorld) {
     if (!this.isAlive()) return false;
     const eye = this.getEyePosition();
@@ -543,6 +560,7 @@ export class EnemyAgent {
       collisionWorld,
       playerFlashlightOn = false,
       playerLookDir = null,
+      smokeClouds = null,
     }
   ) {
     const events = {
@@ -555,6 +573,8 @@ export class EnemyAgent {
     if (this.fireRecoilTimer > 0) this.fireRecoilTimer = Math.max(0, this.fireRecoilTimer - dt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     if (this.hitFlinchTimer > 0) this.hitFlinchTimer = Math.max(0, this.hitFlinchTimer - dt);
+    if (this.blindTimer > 0) this.blindTimer = Math.max(0, this.blindTimer - dt);
+    if (this.empJammedTimer > 0) this.empJammedTimer = Math.max(0, this.empJammedTimer - dt);
     if (this.lowHpStaggerTimer > 0) this.lowHpStaggerTimer = Math.max(0, this.lowHpStaggerTimer - dt);
     if (this.alertTransitionTimer > 0) this.alertTransitionTimer = Math.max(0, this.alertTransitionTimer - dt);
 
@@ -564,7 +584,18 @@ export class EnemyAgent {
       return events;
     }
 
-    const seesPlayer = playerAlive && this.canSeePlayer(playerEyePos, collisionWorld);
+    // Flashbanged or EMP-jammed guards are temporarily unable to acquire targets or shoot!
+    if (this.blindTimer > 0 || this.empJammedTimer > 0) {
+      this.velocity.x = 0;
+      this.velocity.z = 0;
+      this.combatTargetDist = null;
+      return events;
+    }
+
+    const smokeBlocked = smokeClouds && smokeClouds.length > 0
+      ? isLineBlockedBySmoke(this.getEyePosition(), playerEyePos, smokeClouds)
+      : false;
+    const seesPlayer = playerAlive && !smokeBlocked && this.canSeePlayer(playerEyePos, collisionWorld);
 
     if (seesPlayer) {
       if (this.state !== ENEMY_STATE.COMBAT) {

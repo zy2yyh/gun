@@ -188,9 +188,10 @@ export class WeaponSystem {
     if (this.muzzleFlashTimer > 0) this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
     if (this.emptyClickCooldown > 0) this.emptyClickCooldown = Math.max(0, this.emptyClickCooldown - dt);
 
-    // Reload timer
+    // Reload timer (accelerated under Adrenaline Stim!)
+    const reloadScale = Number.isFinite(Number(input?.reloadSpeedScale)) ? Number(input.reloadSpeedScale) : 1.0;
     if (this.isReloading) {
-      this.reloadTimer -= dt;
+      this.reloadTimer -= dt * reloadScale;
       if (this.lastReloadWasEmpty && !this._boltSlapPlayed && this.getReloadProgress() >= 0.79) {
         this._boltSlapPlayed = true;
         result.boltSlapTriggered = true;
@@ -242,7 +243,8 @@ export class WeaponSystem {
           this.config.hipSpreadMax - this.config.hipSpreadBase,
           this.spreadBloom + this.config.hipSpreadPerShot
         );
-        const adsRecoilScale = 1 - this.adsBlend * 0.35;
+        const stimRecoilScale = Number.isFinite(Number(input?.recoilScale)) ? Number(input.recoilScale) : 1.0;
+        const adsRecoilScale = (1 - this.adsBlend * 0.35) * stimRecoilScale;
         const kickPitch = this.config.recoilPitchPerShot * adsRecoilScale;
         const kickYaw = (this.rng() * 2 - 1) * this.config.recoilYawRange * adsRecoilScale;
 

@@ -389,6 +389,8 @@ export class HudManager {
       <div id="hud" class="hidden">
         <div id="objective-markers"></div>
         <div id="damage-vignette" class="damage-vignette"></div>
+        <div id="flash-vignette" class="flash-vignette"></div>
+        <div id="stim-vignette" class="stim-vignette"></div>
         <div id="damage-edge" class="damage-edge"></div>
         <div id="hud-damage-arc" class="damage-arc"><div class="damage-arc-wedge"></div></div>
 
@@ -464,6 +466,19 @@ export class HudManager {
         </div>
 
         <div id="hud-hint" class="hud-hint hud-peripheral hidden"><div id="pointer-hint" class="pointer-hint lock-hint">${SVG_ICONS.mouse}<span id="pointer-hint-text">${t('hud.pointerHint')}</span></div></div>
+
+        <!-- Bottom-Center 6-Slot Tactical Gadget Belt -->
+        <div id="hud-gadgets" class="hud-gadgets hud-peripheral">
+          <div id="hud-stim-banner" class="stim-active-pill hidden"></div>
+          <div class="gadget-belt">
+            <span class="g-slot" data-gadget="frag"><kbd>G</kbd><span class="g-name">${t('gadget.frag')}</span><strong class="g-cnt">2</strong></span>
+            <span class="g-slot" data-gadget="smoke"><kbd>Z</kbd><span class="g-name">${t('gadget.smoke')}</span><strong class="g-cnt">2</strong></span>
+            <span class="g-slot" data-gadget="flash"><kbd>X</kbd><span class="g-name">${t('gadget.flash')}</span><strong class="g-cnt">2</strong></span>
+            <span class="g-slot" data-gadget="stim"><kbd>K</kbd><span class="g-name">${t('gadget.stim')}</span><strong class="g-cnt">2</strong></span>
+            <span class="g-slot" data-gadget="emp"><kbd>J</kbd><span class="g-name">${t('gadget.emp')}</span><strong class="g-cnt">1</strong></span>
+            <span class="g-slot" data-gadget="mine"><kbd>L</kbd><span class="g-name">${t('gadget.mine')}</span><strong class="g-cnt">2</strong></span>
+          </div>
+        </div>
 
         <!-- Bottom-Left Vitals (R24 + R31 4px grid: calm low-distraction is-full at 100 HP, sharp contrast < 100 HP & #hud-stance!) -->
         <div id="hud-health" class="hud-bottom-left hud-peripheral full-hp is-full">
@@ -761,7 +776,11 @@ export class HudManager {
 
       objectiveMarkers: this.root.querySelector('#objective-markers'),
       damageVignette: this.root.querySelector('#damage-vignette'),
+      flashVignette: this.root.querySelector('#flash-vignette'),
+      stimVignette: this.root.querySelector('#stim-vignette'),
       damageEdge: this.root.querySelector('#damage-edge'),
+      hudGadgets: this.root.querySelector('#hud-gadgets'),
+      stimBanner: this.root.querySelector('#hud-stim-banner'),
       damageArc: this.root.querySelector('#hud-damage-arc'),
       hudMission: this.root.querySelector('#hud-mission'),
       missionStage: this.root.querySelector('#hud-mission-stage'),
@@ -1034,6 +1053,14 @@ export class HudManager {
             <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
             <span class="keybind-action">${t('key.space')}</span>
           </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">G/Z/X/J</kbd></span>
+            <span class="keybind-action">${t('key.gadgetThrow')}</span>
+          </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">K / L</kbd></span>
+            <span class="keybind-action">${t('key.gadgetUtil')}</span>
+          </div>
         </div>
         <div class="keymap-col">
           <div class="keymap-col-title">${t('controls.colCombat')}</div>
@@ -1061,6 +1088,12 @@ export class HudManager {
     if (this.el.pillAlarmText) this.el.pillAlarmText.textContent = t('hud.alarm');
     if (this.el.flashlightText) this.el.flashlightText.textContent = t('hud.flashlight');
     if (this.el.pointerHintText) this.el.pointerHintText.textContent = t('hud.pointerHint');
+    if (this.el.hudGadgets) {
+      this.el.hudGadgets.querySelectorAll('.g-slot').forEach((slot) => {
+        const nameEl = slot.querySelector('.g-name');
+        if (nameEl && slot.dataset.gadget) nameEl.textContent = t(`gadget.${slot.dataset.gadget}`);
+      });
+    }
     this._lastStance = '';
     this._lastInteractText = '';
     this._syncFireMode();
@@ -1223,6 +1256,9 @@ export class HudManager {
     this.el.hitmarker.classList.remove('visible', 'headshot', 'kill');
     this.el.toast.classList.remove('visible');
     this.el.damageVignette.style.opacity = '0';
+    if (this.el.flashVignette) this.el.flashVignette.style.opacity = '0';
+    if (this.el.stimVignette) this.el.stimVignette.style.opacity = '0';
+    if (this.el.stimBanner) this.el.stimBanner.classList.add('hidden');
     if (this.el.damageEdge) this.el.damageEdge.style.opacity = '0';
     this.el.damageArc.style.opacity = '0';
     this.el.extractionBanner.classList.add('hidden');
@@ -1623,6 +1659,31 @@ export class HudManager {
     this.el.lockHint.classList.toggle('hidden', !hintState.visible);
     if (this.el.pointerHint) this.el.pointerHint.classList.toggle('muted', hintState.muted);
     if (hintState.visible && this.el.pointerHintText) this.el.pointerHintText.textContent = hintState.text;
+
+    // Sync 6-Slot Tactical Gadget Belt & Flash/Stim overlays
+    if (this.el.hudGadgets && state.gadgets) {
+      this.el.hudGadgets.querySelectorAll('.g-slot').forEach((slot) => {
+        const id = slot.dataset.gadget;
+        const cnt = state.gadgets.inventory?.[id] ?? 0;
+        const cntEl = slot.querySelector('.g-cnt');
+        if (cntEl) cntEl.textContent = String(cnt);
+        slot.classList.toggle('empty', cnt <= 0);
+        slot.classList.toggle('active-buff', id === 'stim' && state.gadgets.adrenalineTimer > 0);
+      });
+      if (this.el.stimBanner) {
+        const stimOn = state.gadgets.adrenalineTimer > 0;
+        this.el.stimBanner.classList.toggle('hidden', !stimOn);
+        if (stimOn) {
+          this.el.stimBanner.textContent = t('gadget.stimActive', { sec: state.gadgets.adrenalineTimer.toFixed(1) });
+        }
+      }
+      if (this.el.stimVignette) {
+        this.el.stimVignette.style.opacity = state.gadgets.adrenalineTimer > 0 ? '0.28' : '0';
+      }
+    }
+    if (this.el.flashVignette) {
+      this.el.flashVignette.style.opacity = String(Math.min(0.85, state.flashBlind || 0));
+    }
 
     // Distance-scaled & Wall-Occlusion-Differentiated 3D Objective Markers w/ Tabular-Numeral Distance Pills!
     if (!isDeparture && objectiveMarkers && objectiveMarkers.length > 0) {
