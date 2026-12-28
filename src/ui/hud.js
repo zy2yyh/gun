@@ -1034,10 +1034,18 @@ export class HudManager {
             <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
             <span class="keybind-action">${t('key.space')}</span>
           </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">PAD</kbd></span>
+            <span class="keybind-action">${t('key.gamepadMove')}</span>
+          </div>
         </div>
         <div class="keymap-col">
           <div class="keymap-col-title">${t('controls.colCombat')}</div>
           ${legend.slice(3).map((e) => `<div class="keymap-row"><span class="keycap-group"><kbd class="kbd">${e.key}</kbd></span><span class="keybind-action">${e.action}</span></div>`).join('')}
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">PAD</kbd></span>
+            <span class="keybind-action">${t('key.gamepadCombat')}</span>
+          </div>
         </div>
       `;
     }

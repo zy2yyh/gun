@@ -37,6 +37,8 @@ export const DICT = {
     'key.e': '交互 / 长按切断供电',
     'key.esc': '暂停行动',
     'key.space': '跳跃 · 鼠标环视瞄准',
+    'key.gamepadMove': '左摇杆移动 · 右摇杆瞄准 · L3 冲刺 · A 跳 · B/R3 蹲伏',
+    'key.gamepadCombat': 'RT 射击 · LT 开镜 · X 换弹 · Y 交互 · LB 手电 · RB 检视',
 
     // Main menu
     'menu.weather': '暴雨 7°C',
@@ -158,6 +160,8 @@ export const DICT = {
     'marker.recorder': '记录器',
     'marker.extract': '缆车撤离',
     'toast.start': '潜入开始：切断 A、B 两路供电',
+    'toast.gamepadConnected': '已连接游戏手柄（支持摇杆瞄准与震动反馈）',
+    'toast.gamepadDisconnected': '游戏手柄已断开',
     'toast.lowCeiling': '上方低顶空间不足，无法站起',
     'toast.killHead': '精准爆头 · 击倒守卫',
     'toast.killBody': '已击倒守卫',
@@ -203,6 +207,8 @@ export const DICT = {
     'key.e': 'Interact / Hold to Cut Power',
     'key.esc': 'Pause Mission',
     'key.space': 'Jump · Mouse Look & Aim',
+    'key.gamepadMove': 'L-Stick Move · R-Stick Aim · L3 Sprint · A Jump · B/R3 Crouch',
+    'key.gamepadCombat': 'RT Fire · LT ADS · X Reload · Y Interact · LB Light · RB Inspect',
 
     // Main menu
     'menu.weather': 'STORM 7°C',
@@ -324,6 +330,8 @@ export const DICT = {
     'marker.recorder': 'RECORDER',
     'marker.extract': 'EXTRACT',
     'toast.start': 'Infiltration active: cut Zone A & B power feeds',
+    'toast.gamepadConnected': 'Controller Connected (Analog Aim & Haptic Rumble Active)',
+    'toast.gamepadDisconnected': 'Controller Disconnected',
     'toast.lowCeiling': 'Overhead clearance too low to stand',
     'toast.killHead': 'HEADSHOT · HOSTILE DOWN',
     'toast.killBody': 'HOSTILE ELIMINATED',

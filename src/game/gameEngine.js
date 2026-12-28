@@ -156,8 +156,15 @@ export class GameEngine {
       onEnterPressed: () => {
         if (this.phase === 'result') {
           this.restart();
+        } else if (this.phase === 'paused') {
+          this.resume();
         }
       },
+      onToggleHud: () => {
+        if (this.phase === 'playing') this.hud?.togglePhotoMode();
+      },
+      onGamepadConnect: () => this.hud.showToast(t('toast.gamepadConnected'), 2.2),
+      onGamepadDisconnect: () => this.hud.showToast(t('toast.gamepadDisconnected'), 2.2),
     });
     this.input.attach();
 
@@ -438,7 +445,7 @@ export class GameEngine {
 
     if (this.phase !== 'playing') return;
 
-    const inputState = this.input.consumeFrameState();
+    const inputState = this.input.consumeFrameState(dt);
 
     // 1. Weapon update (may cancel sprint on fire, handles KeyT flashlight & KeyV weapon inspection)
     const forceAdsLock = Boolean(this._benchConfig?.forceAds);
@@ -469,7 +476,10 @@ export class GameEngine {
     }
     if (weaponRes.reloadStarted) this.audio.playReloadStart(weaponRes.reloadWasEmpty);
     if (weaponRes.boltSlapTriggered) this.audio.playBoltSlap?.();
-    if (weaponRes.reloadCompleted) this.audio.playReloadComplete();
+    if (weaponRes.reloadCompleted) {
+      this.audio.playReloadComplete();
+      this.input.triggerHaptic('reload');
+    }
     if (weaponRes.emptyClicked) this.audio.playEmptyClick();
 
     // 2. Player movement & capsule collision
@@ -541,6 +551,7 @@ export class GameEngine {
           );
           if (applied) {
             this.audio.playPlayerHit();
+            this.input.triggerHaptic('damage');
           }
         } else {
           this.renderer.spawnImpact(shot.endPoint, { x: 0, y: 1, z: 0 }, false, 'concrete');
@@ -600,6 +611,7 @@ export class GameEngine {
       if (sizzle > 0) this.audio.playSuppressorRainSizzle?.(sizzle);
     }
     this.player.applyRecoilKick(weaponRes.recoilKickPitch, weaponRes.recoilKickYaw);
+    this.input.triggerHaptic('shot');
 
     const eye = this.player.getEyePosition();
     const baseDir = this.player.getLookDirection(weaponRes.shotSpreadY, weaponRes.shotSpreadX);
@@ -754,6 +766,7 @@ export class GameEngine {
       const isHead = bestEnemyHit.part === 'head';
       this.hud.triggerHitmarker(isHead, Boolean(dmgRes.killed));
       this.audio.playHit(isHead, dmgRes.killed);
+      this.input.triggerHaptic('hit');
       // Attach real 3D bullet-hole & crimson blood-stain decal directly onto the struck body part + flinch!
       bestEnemyEntry?.view.addWound?.(bestEnemyHit.point, bestEnemyHit.normal, bestEnemyHit.part, baseDir);
       this.renderer.spawnTracer(muzzleWorld, bestEnemyHit.point, false, this.player.position.y);
@@ -889,6 +902,7 @@ export class GameEngine {
   _handleMissionEvent(ev) {
     if (ev.type === 'breaker_cut') {
       this.audio.playBreakerSwitch(ev.breaker);
+      this.input.triggerHaptic('breaker');
       this.hud.showToast(t('toast.powerCut', { zone: ev.breaker, count: ev.count }), 2.2);
     } else if (ev.type === 'door_opened') {
       this.collisionWorld.setColliderActive('control_door', false);
@@ -1082,7 +1096,7 @@ export class GameEngine {
         fps: this.loop.fps,
         interactHint: this.currentInteractHint,
         objectiveMarkers: this._buildObjectiveMarkers(),
-        pointerLocked: this.input.pointerLocked,
+        pointerLocked: this.input.pointerLocked || Boolean(this.input.gamepad?.connected && this.input.gamepad?.lastUsedGamepad),
         isDeparture: this.phase === 'departure',
         isFrozen: Boolean(this._benchConfig?.freeze),
         cleanMode: Boolean(this._benchConfig?.cleanMode),

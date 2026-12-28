@@ -1,4 +1,6 @@
-// Input manager: keyboard, mouse, pointer lock, and focus-loss state clearing.
+// Input manager: keyboard, mouse, standard Gamepad API, pointer lock, and focus-loss state clearing.
+
+import { GamepadManager } from './gamepadInput.js';
 
 export class InputManager {
   constructor(targetElement, callbacks = {}) {
@@ -6,6 +8,19 @@ export class InputManager {
     this.onPauseRequested = callbacks.onPauseRequested || (() => {});
     this.onPointerLockChange = callbacks.onPointerLockChange || (() => {});
     this.onEnterPressed = callbacks.onEnterPressed || (() => {});
+    this.onToggleHud = callbacks.onToggleHud || (() => {});
+
+    this.gamepad = new GamepadManager({
+      onConnect: callbacks.onGamepadConnect,
+      onDisconnect: callbacks.onGamepadDisconnect,
+      onPause: () => {
+        this.clearAll();
+        this.onPauseRequested('gamepad');
+      },
+      onConfirm: () => this.onEnterPressed(),
+      onToggleHud: () => this.onToggleHud(),
+      getGamepads: callbacks.getGamepads,
+    });
 
     this.keys = new Set();
     this.mouseButtons = new Set();
@@ -48,11 +63,13 @@ export class InputManager {
     window.addEventListener('blur', this._onBlur);
     document.addEventListener('visibilitychange', this._onVisibilityChange);
     document.addEventListener('pointerlockchange', this._onPointerLockChange);
+    this.gamepad.attach();
   }
 
   detach() {
     if (!this._attached || typeof window === 'undefined') return;
     this._attached = false;
+    this.gamepad.detach();
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('mousedown', this._onMouseDown);
@@ -76,6 +93,11 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this.gamepad.clearState();
+  }
+
+  triggerHaptic(preset = 'shot') {
+    return this.gamepad.triggerRumble(preset);
   }
 
   requestPointerLock() {
@@ -110,30 +132,35 @@ export class InputManager {
     return { dx, dy };
   }
 
-  consumeFrameState() {
-    const forward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-    const right = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+  consumeFrameState(dt = 1 / 60) {
+    const kbForward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
+    const kbRight = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
     const look = this.consumeLookDelta();
+    const gp = this.gamepad.poll(dt);
 
     const arrowYaw = (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0);
     const arrowPitch = (this.keys.has('ArrowDown') ? 1 : 0) - (this.keys.has('ArrowUp') ? 1 : 0);
 
+    const forward = Math.max(-1, Math.min(1, kbForward + gp.forward));
+    const right = Math.max(-1, Math.min(1, kbRight + gp.right));
+
     const state = {
       forward,
       right,
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      interactHeld: this.keys.has('KeyE'),
-      fireHeld: this.mouseButtons.has(0) || this.keys.has('KeyF'),
-      aimHeld: this.mouseButtons.has(2),
-      jumpPressed: this._edgeQueue.jump,
-      crouchToggled: this._edgeQueue.crouchToggle,
-      reloadPressed: this._edgeQueue.reload,
-      interactPressed: this._edgeQueue.interactPress,
-      firePressed: this._edgeQueue.firePress,
-      flashlightToggled: this._edgeQueue.flashlightToggle,
-      inspectPressed: this._edgeQueue.inspect,
-      lookDeltaX: look.dx + arrowYaw * 14,
-      lookDeltaY: look.dy + arrowPitch * 10,
+      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint,
+      interactHeld: this.keys.has('KeyE') || gp.interactHeld,
+      fireHeld: this.mouseButtons.has(0) || this.keys.has('KeyF') || gp.fireHeld,
+      aimHeld: this.mouseButtons.has(2) || gp.aimHeld,
+      jumpPressed: this._edgeQueue.jump || gp.jumpPressed,
+      crouchToggled: this._edgeQueue.crouchToggle || gp.crouchToggled,
+      reloadPressed: this._edgeQueue.reload || gp.reloadPressed,
+      interactPressed: this._edgeQueue.interactPress || gp.interactPressed,
+      firePressed: this._edgeQueue.firePress || gp.firePressed,
+      flashlightToggled: this._edgeQueue.flashlightToggle || gp.flashlightToggled,
+      inspectPressed: this._edgeQueue.inspect || gp.inspectPressed,
+      lookDeltaX: look.dx + arrowYaw * 14 + gp.lookDeltaX,
+      lookDeltaY: look.dy + arrowPitch * 10 + gp.lookDeltaY,
+      usingGamepad: Boolean(this.gamepad.connected && this.gamepad.lastUsedGamepad),
     };
 
     this._edgeQueue.jump = false;
