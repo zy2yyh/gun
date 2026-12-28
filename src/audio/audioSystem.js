@@ -2493,6 +2493,58 @@ export class AudioSystem {
     for (const [d, f, pk] of [[0.045, 1480, 0.028], [0.115, 2180, 0.020]]) this._tone('triangle', f, f * 0.68, pk, 0.036, now + d, 0.0005);
   }
 
+  playPickup(type = 'ammo') {
+    const key =
+      type === 'medkit'
+        ? 'cue.pickupMedkit'
+        : type === 'grenade'
+          ? 'cue.pickupGrenade'
+          : type === 'heavy_weapon'
+            ? 'cue.pickupSaw'
+            : 'cue.pickupAmmo';
+    this.onVisualCue(t(key), false);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    if (type === 'medkit') {
+      this._tone('sine', 520, 780, 0.14, 0.14, now);
+      this._tone('triangle', 780, 1040, 0.11, 0.18, now + 0.09);
+    } else if (type === 'heavy_weapon') {
+      this._noise('bandpass', 1450, 2.2, 0.18, 0.09, now);
+      this._tone('sawtooth', 190, 95, 0.18, 0.14, now + 0.03);
+      this._tone('triangle', 680, 920, 0.12, 0.16, now + 0.12);
+    } else {
+      this._noise('bandpass', 2100, 2.5, 0.14, 0.06, now);
+      this._tone('triangle', 640, 880, 0.10, 0.09, now + 0.04);
+    }
+  }
+
+  playGrenadeThrow() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    // Pin pull metallic ring + throwing arm whoosh
+    this._tone('sine', 3100, 2400, 0.07, 0.06, now);
+    this._noise('bandpass', 780, 1.4, 0.16, 0.15, now + 0.04, 340);
+  }
+
+  playGrenadeBounce() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    this._tone('triangle', 920 + Math.random() * 240, 380, 0.09, 0.045, now);
+    this._noise('highpass', 1600, 0, 0.06, 0.025, now);
+  }
+
+  playExplosion(distance = 8.0) {
+    this.onVisualCue(t('cue.explosion'), true);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const atten = Math.max(0.22, Math.min(1.0, 1.0 - Math.max(0, distance - 4) / 48));
+    // Sub-bass pressure wave + mid crack + long canyon rumble decay
+    this._tone('sine', 125, 28, 0.52 * atten, 0.65, now);
+    this._tone('sawtooth', 88, 24, 0.32 * atten, 0.50, now + 0.01);
+    this._noise('lowpass', 720, 0, 0.48 * atten, 0.78, now, 180, 0.001, 0.015, this.longNoiseBuffer);
+    this._noise('bandpass', 2400, 1.4, 0.24 * atten, 0.24, now + 0.02, 750);
+  }
+
   playFlashlightToggle(isOn = true) {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;

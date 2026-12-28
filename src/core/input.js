@@ -21,6 +21,9 @@ export class InputManager {
       firePress: false,
       flashlightToggle: false,
       inspect: false,
+      grenadeThrow: false,
+      weaponToggle: false,
+      selectWeapon: null,
     };
 
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -76,6 +79,9 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.grenadeThrow = false;
+    this._edgeQueue.weaponToggle = false;
+    this._edgeQueue.selectWeapon = null;
   }
 
   requestPointerLock() {
@@ -132,6 +138,9 @@ export class InputManager {
       firePressed: this._edgeQueue.firePress,
       flashlightToggled: this._edgeQueue.flashlightToggle,
       inspectPressed: this._edgeQueue.inspect,
+      grenadePressed: this._edgeQueue.grenadeThrow,
+      weaponTogglePressed: this._edgeQueue.weaponToggle,
+      selectWeapon: this._edgeQueue.selectWeapon,
       lookDeltaX: look.dx + arrowYaw * 14,
       lookDeltaY: look.dy + arrowPitch * 10,
     };
@@ -143,6 +152,9 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.grenadeThrow = false;
+    this._edgeQueue.weaponToggle = false;
+    this._edgeQueue.selectWeapon = null;
 
     return state;
   }
@@ -160,7 +172,7 @@ export class InputManager {
 
     if (
       this.pointerLocked &&
-      ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'KeyC', 'KeyT', 'KeyV', 'ShiftLeft', 'ShiftRight'].includes(code)
+      ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'KeyC', 'KeyT', 'KeyV', 'KeyG', 'KeyQ', 'Digit1', 'Digit2', 'ShiftLeft', 'ShiftRight'].includes(code)
     ) {
       event.preventDefault();
     }
@@ -173,6 +185,10 @@ export class InputManager {
       if (code === 'KeyF') this._edgeQueue.firePress = true;
       if (code === 'KeyT') this._edgeQueue.flashlightToggle = true;
       if (code === 'KeyV') this._edgeQueue.inspect = true;
+      if (code === 'KeyG') this._edgeQueue.grenadeThrow = true;
+      if (code === 'KeyQ') this._edgeQueue.weaponToggle = true;
+      if (code === 'Digit1') this._edgeQueue.selectWeapon = 'rifle';
+      if (code === 'Digit2') this._edgeQueue.selectWeapon = 'saw';
     }
     this.keys.add(code);
   }

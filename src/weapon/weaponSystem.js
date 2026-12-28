@@ -14,8 +14,10 @@ export function updateBarrelHeat(current, firedShots = 0, dt = 0) {
 }
 
 export class WeaponSystem {
-  constructor(config = GAME_CONFIG.weapon, rng = createSeededRng(GAME_CONFIG.seed + 7)) {
-    this.config = config;
+  constructor(config = GAME_CONFIG.weapon, rng = createSeededRng(GAME_CONFIG.seed + 7), heavyConfig = GAME_CONFIG.heavyWeapon) {
+    this.rifleConfig = config;
+    this.heavyConfig = heavyConfig || GAME_CONFIG.heavyWeapon;
+    this.config = this.rifleConfig;
     this._rngFactory = () => createSeededRng(GAME_CONFIG.seed + 7);
     this.rng = rng;
     this.reset();
@@ -23,8 +25,16 @@ export class WeaponSystem {
 
   reset(seedOffset = 7) {
     this.rng = createSeededRng(GAME_CONFIG.seed + seedOffset);
-    this.mag = this.config.magSize;
-    this.reserve = this.config.initialReserve;
+    this.activeWeapon = 'rifle';
+    this.heavyUnlocked = false;
+    this.config = this.rifleConfig;
+    this._slotAmmo = {
+      rifle: { mag: this.rifleConfig.magSize, reserve: this.rifleConfig.initialReserve },
+      saw: { mag: this.heavyConfig.magSize, reserve: this.heavyConfig.initialReserve },
+    };
+
+    this.mag = this.rifleConfig.magSize;
+    this.reserve = this.rifleConfig.initialReserve;
     this.isReloading = false;
     this.reloadTimer = 0;
     this.currentReloadDuration = this.config.reloadDuration;
@@ -46,6 +56,60 @@ export class WeaponSystem {
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.kills = 0;
+  }
+
+  isHeavyEquipped() {
+    return this.activeWeapon === 'saw';
+  }
+
+  _saveActiveSlotAmmo() {
+    this._slotAmmo[this.activeWeapon] = { mag: this.mag, reserve: this.reserve };
+  }
+
+  switchWeapon(slot) {
+    const target = slot === 'saw' ? 'saw' : 'rifle';
+    if (target === 'saw' && !this.heavyUnlocked) return false;
+    if (target === this.activeWeapon) return false;
+    this._saveActiveSlotAmmo();
+    this.activeWeapon = target;
+    this.config = target === 'saw' ? this.heavyConfig : this.rifleConfig;
+    this.mag = this._slotAmmo[target].mag;
+    this.reserve = this._slotAmmo[target].reserve;
+    this.isReloading = false;
+    this.reloadTimer = 0;
+    this.adsBlend = 0;
+    this.spreadBloom = 0;
+    this.cancelInspect();
+    return true;
+  }
+
+  toggleWeapon() {
+    if (!this.heavyUnlocked) return false;
+    return this.switchWeapon(this.activeWeapon === 'rifle' ? 'saw' : 'rifle');
+  }
+
+  pickupHeavyWeapon(bonusReserve = 100) {
+    if (!this.heavyUnlocked) {
+      this.heavyUnlocked = true;
+      this._slotAmmo.saw = {
+        mag: this.heavyConfig.magSize,
+        reserve: Math.min(this.heavyConfig.maxReserve, bonusReserve),
+      };
+      this.switchWeapon('saw');
+      return { unlocked: true, ammoAdded: this.heavyConfig.magSize + this._slotAmmo.saw.reserve };
+    }
+    // Already unlocked: top up SAW reserve ammo (never waste if full!)
+    this._saveActiveSlotAmmo();
+    const sawSlot = this._slotAmmo.saw;
+    if (sawSlot.reserve >= this.heavyConfig.maxReserve) {
+      return { unlocked: false, ammoAdded: 0 };
+    }
+    const before = sawSlot.reserve;
+    sawSlot.reserve = Math.min(this.heavyConfig.maxReserve, sawSlot.reserve + bonusReserve);
+    if (this.activeWeapon === 'saw') {
+      this.reserve = sawSlot.reserve;
+    }
+    return { unlocked: false, ammoAdded: sawSlot.reserve - before };
   }
 
   getFireInterval() {
@@ -74,12 +138,15 @@ export class WeaponSystem {
   }
 
   addReserveAmmo(amount) {
-    if (this.reserve >= this.config.maxReserve || amount <= 0) {
-      return 0;
-    }
-    const before = this.reserve;
-    this.reserve = Math.min(this.config.maxReserve, this.reserve + amount);
-    return this.reserve - before;
+    if (amount <= 0) return 0;
+    this._saveActiveSlotAmmo();
+    const targetSlot = this._slotAmmo[this.activeWeapon];
+    const maxRes = this.config.maxReserve;
+    if (targetSlot.reserve >= maxRes) return 0;
+    const before = targetSlot.reserve;
+    targetSlot.reserve = Math.min(maxRes, targetSlot.reserve + amount);
+    this.reserve = targetSlot.reserve;
+    return targetSlot.reserve - before;
   }
 
   startReload() {
@@ -137,6 +204,8 @@ export class WeaponSystem {
   update(dt, input) {
     const result = {
       fired: false,
+      weaponSwitched: false,
+      activeWeapon: this.activeWeapon,
       reloadStarted: false,
       reloadWasEmpty: false,
       boltSlapTriggered: false,
@@ -153,6 +222,14 @@ export class WeaponSystem {
       shotSpreadX: 0,
       shotSpreadY: 0,
     };
+
+    if (input?.selectWeapon && this.switchWeapon(input.selectWeapon)) {
+      result.weaponSwitched = true;
+      result.activeWeapon = this.activeWeapon;
+    } else if (input?.weaponTogglePressed && this.toggleWeapon()) {
+      result.weaponSwitched = true;
+      result.activeWeapon = this.activeWeapon;
+    }
 
     if (input?.flashlightToggled) {
       this.toggleFlashlight();

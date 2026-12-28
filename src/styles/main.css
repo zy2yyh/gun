@@ -1353,6 +1353,35 @@ html, body {
   50% { opacity: 0.54; }
 }
 
+.ordnance-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.ordnance-weapon {
+  color: #84919E;
+}
+
+.ordnance-weapon.is-heavy {
+  color: #EAB547;
+}
+
+.ordnance-frag {
+  color: #69B695;
+}
+
+.ordnance-frag.empty {
+  color: #84919E;
+  opacity: 0.65;
+}
+
 .ammo-top-row {
   display: flex;
   align-items: baseline;

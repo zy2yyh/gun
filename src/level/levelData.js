@@ -667,6 +667,22 @@ export function createLevelData() {
     },
   ];
 
+  // Battlefield Supply Pickups (gun.md §3 + #5: Ammo Crates, First-Aid Medkits, Frag Grenades & Heavy M-249 SAW drops)
+  const pickups = [
+    // 30-round rifle ammo crates in Zone A & Zone B
+    { id: 'ammo_zoneA', type: 'ammo', amount: 30, position: { x: -44.2, y: 4.0, z: 5.8 }, radius: 1.35, zone: 'zoneA' },
+    { id: 'ammo_zoneB', type: 'ammo', amount: 30, position: { x: 44.5, y: 0.0, z: 4.5 }, radius: 1.35, zone: 'zoneB' },
+    // 35 HP medical trauma kits in Maintenance Corridor & Central Control Room
+    { id: 'medkit_corridor', type: 'medkit', amount: 35, position: { x: -12.0, y: 4.0, z: 6.5 }, radius: 1.35, zone: 'corridor' },
+    { id: 'medkit_control', type: 'medkit', amount: 35, position: { x: -4.2, y: 4.0, z: -14.8 }, radius: 1.35, zone: 'control' },
+    // M-67 Frag Grenade resupply crates (+2 each)
+    { id: 'grenade_zoneA', type: 'grenade', amount: 2, position: { x: -37.2, y: 4.0, z: -3.2 }, radius: 1.35, zone: 'zoneA' },
+    { id: 'grenade_dam', type: 'grenade', amount: 2, position: { x: -13.5, y: 10.0, z: -44.5 }, radius: 1.35, zone: 'damCrest' },
+    // High-tier M-249 Heavy SAW Machine Gun weapon crates (North-East Terrace & Dam Crest)
+    { id: 'weapon_saw_terrace', type: 'heavy_weapon', weaponId: 'saw', amount: 100, position: { x: 24.4, y: 4.0, z: -15.5 }, radius: 1.55, zone: 'courtyard' },
+    { id: 'weapon_saw_dam', type: 'heavy_weapon', weaponId: 'saw', amount: 100, position: { x: 13.5, y: 10.0, z: -44.5 }, radius: 1.55, zone: 'damCrest' },
+  ];
+
   // Zone names for HUD top-right location readout
   const zones = [
     { name: '检修隧道（安全区）', minX: -8, maxX: 8, minZ: 44, maxZ: 55 },
@@ -699,6 +715,7 @@ export function createLevelData() {
     extractionZone,
     doorTriggerZone,
     enemies,
+    pickups,
     zones,
   };
 }

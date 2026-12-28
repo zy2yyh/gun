@@ -28,6 +28,8 @@ import {
 } from '../level/livingWorld.js';
 import { PlayerController, detectFootstepSurface } from '../player/playerController.js';
 import { WeaponSystem } from '../weapon/weaponSystem.js';
+import { PickupManager, PickupVisuals } from './pickupSystem.js';
+import { GrenadeSystem, GrenadeVisuals, computeBlastDamage } from './grenadeSystem.js';
 import { MissionSystem, MISSION_OUTCOME } from '../mission/missionSystem.js';
 import { EnemyAgent } from '../enemy/enemyLogic.js';
 import { EnemyView } from '../enemy/enemyView.js';
@@ -114,6 +116,10 @@ export class GameEngine {
     // 3. Gameplay systems
     this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
     this.weapon = new WeaponSystem(GAME_CONFIG.weapon);
+    this.pickups = new PickupManager(this.levelData.pickups || []);
+    this.pickupVisuals = new PickupVisuals(this.renderer.scene, this.pickups);
+    this.grenades = new GrenadeSystem(GAME_CONFIG.grenade);
+    this.grenadeVisuals = new GrenadeVisuals(this.renderer.scene, this.grenades);
     this.mission = new MissionSystem(GAME_CONFIG.mission);
     this._unsubSignLang = onLangChange((lang) => {
       syncLevelSignLanguage(this.levelHandles, this.mission, lang);
@@ -399,6 +405,10 @@ export class GameEngine {
     this.mission.reset();
     this.player.reset();
     this.weapon.reset();
+    this.pickups.reset();
+    this.grenades.reset();
+    this.pickupVisuals?.sync(0, true);
+    this.grenadeVisuals?.sync();
     this.audio.resetLoops();
     this.renderer.clearEffects();
     this.renderer.setFlashlightState(false, false);
@@ -449,10 +459,19 @@ export class GameEngine {
       reloadPressed: inputState.reloadPressed,
       flashlightToggled: inputState.flashlightToggled,
       inspectPressed: inputState.inspectPressed,
+      weaponTogglePressed: inputState.weaponTogglePressed,
+      selectWeapon: inputState.selectWeapon,
       isSprinting: this.player.sprinting,
     });
     if (forceAdsLock) {
       this.weapon.adsBlend = 1.0;
+    }
+
+    if (weaponRes.weaponSwitched) {
+      this.hud.showToast(
+        weaponRes.activeWeapon === 'saw' ? t('toast.equipSaw') : t('toast.equipRifle'),
+        1.6
+      );
     }
 
     if (weaponRes.flashlightToggled) {
@@ -490,6 +509,40 @@ export class GameEngine {
     }
     if (weaponRes.fired) {
       this._handlePlayerShot(weaponRes);
+    }
+
+    // 3b. Battlefield touch-to-pickup supplies (ammo, medkits, grenades, M-249 SAW heavy weapon)
+    const collected = this.pickups.update(this.player.position, {
+      player: this.player,
+      weapon: this.weapon,
+      grenades: this.grenades,
+    });
+    for (const c of collected) {
+      this.audio.playPickup?.(c.type);
+      if (c.type === 'ammo') {
+        this.hud.showToast(t('toast.pickupAmmo', { amount: c.applied }), 1.8);
+      } else if (c.type === 'medkit') {
+        this.hud.showToast(t('toast.pickupMedkit', { amount: c.applied }), 1.8);
+      } else if (c.type === 'grenade') {
+        this.hud.showToast(t('toast.pickupGrenade', { amount: c.applied }), 1.8);
+      } else if (c.type === 'heavy_weapon') {
+        this.hud.showToast(c.unlocked ? t('toast.pickupSaw') : t('toast.pickupAmmo', { amount: c.applied }), 2.4);
+      }
+    }
+
+    // 3c. M-67 Frag Grenade throwing (KeyG) & physics/detonation
+    if (inputState.grenadePressed) {
+      const thrown = this.grenades.tryThrow(this.player.getEyePosition(), this.player.getLookDirection());
+      if (thrown) {
+        this.audio.playGrenadeThrow?.();
+      }
+    }
+    const gStep = this.grenades.update(dt, this.collisionWorld);
+    for (const _b of gStep.bounces) {
+      this.audio.playGrenadeBounce?.();
+    }
+    for (const blast of gStep.detonations) {
+      this._handleGrenadeExplosion(blast);
     }
 
     // 4. Interaction checks (breakers hold E, recorder tap E, winch tap E, locked door prompt)
@@ -788,6 +841,57 @@ export class GameEngine {
     }
   }
 
+  _handleGrenadeExplosion(blast) {
+    const pos = blast.position;
+    const playerEye = this.player.getEyePosition();
+    const playerDist = Math.hypot(pos.x - playerEye.x, pos.y - playerEye.y, pos.z - playerEye.z);
+    this.audio.playExplosion?.(playerDist);
+
+    // Spawn sparks & debris rings at detonation point
+    for (let i = 0; i < 6; i += 1) {
+      const ang = (i / 6) * Math.PI * 2;
+      this.renderer.spawnImpact(
+        { x: pos.x + Math.cos(ang) * 0.45, y: pos.y + 0.2, z: pos.z + Math.sin(ang) * 0.45 },
+        { x: Math.cos(ang) * 0.5, y: 0.85, z: Math.sin(ang) * 0.5 },
+        false,
+        'metal',
+        pos.y
+      );
+    }
+
+    // Blast damage + alert for enemies within radius (respects wall LoS)
+    const blastEye = { x: pos.x, y: pos.y + 0.35, z: pos.z };
+    for (const entry of this.enemies) {
+      const e = entry.agent;
+      if (!e.isAlive()) continue;
+      const eCenter = { x: e.position.x, y: e.position.y + 0.95, z: e.position.z };
+      const dist = Math.hypot(eCenter.x - blastEye.x, eCenter.y - blastEye.y, eCenter.z - blastEye.z);
+      if (dist <= GAME_CONFIG.grenade.alertHearingRange) {
+        e.notifyGunshot(pos);
+      }
+      if (dist < blast.radius && this.collisionWorld.hasLineOfSight(blastEye, eCenter, 'sight')) {
+        const dmg = computeBlastDamage(dist, blast.radius, blast.maxDamage);
+        if (dmg > 0) {
+          const dir = { x: (eCenter.x - blastEye.x) / Math.max(0.1, dist), y: 0.2, z: (eCenter.z - blastEye.z) / Math.max(0.1, dist) };
+          const dmgRes = e.takeDamage(dmg, pos, dir, 'torso');
+          this.hud.triggerHitmarker(dmg >= 100, Boolean(dmgRes.killed));
+          if (dmgRes.killed) {
+            this.weapon.kills += 1;
+            this.hud.showToast(t('toast.killBlast'), 1.6);
+          }
+        }
+      }
+    }
+
+    // Self-damage if player stands inside unobstructed blast radius
+    if (playerDist < blast.radius && this.collisionWorld.hasLineOfSight(blastEye, playerEye, 'sight')) {
+      const selfDmg = Math.round(computeBlastDamage(playerDist, blast.radius, blast.maxDamage) * GAME_CONFIG.grenade.playerSelfDamageScale);
+      if (selfDmg > 0 && this.player.applyDamage(selfDmg, pos, this.mission.damageImmune)) {
+        this.audio.playPlayerHit();
+      }
+    }
+  }
+
   _checkInteractableReach(item) {
     const eye = this.player.getEyePosition();
     const look = this.player.getLookDirection();
@@ -999,6 +1103,8 @@ export class GameEngine {
     for (const entry of this.enemies) {
       entry.view.sync(this.visualTime, isFrozen);
     }
+    this.pickupVisuals?.sync(this.visualTime, isFrozen);
+    this.grenadeVisuals?.sync();
 
     if (this.phase === 'menu') {
       // Smooth cursor parallax + rule-of-thirds asymmetric framing over wet spillway & dam!
@@ -1078,6 +1184,7 @@ export class GameEngine {
         mission: this.mission,
         player: this.player,
         weapon: this.weapon,
+        grenades: this.grenades,
         zoneName: translateZoneName(getZoneNameAt(this.player.position, this.levelData.zones)),
         fps: this.loop.fps,
         interactHint: this.currentInteractHint,
@@ -1125,6 +1232,8 @@ export class GameEngine {
         grounded: this.player.grounded,
       },
       weapon: {
+        activeWeapon: this.weapon.activeWeapon,
+        heavyUnlocked: this.weapon.heavyUnlocked,
         mag: this.weapon.mag,
         reserve: this.weapon.reserve,
         isReloading: this.weapon.isReloading,
@@ -1134,6 +1243,8 @@ export class GameEngine {
         shotsHit: this.weapon.shotsHit,
         kills: this.weapon.kills,
       },
+      grenades: this.grenades.count,
+      pickupsRemaining: this.pickups.items.filter((p) => !p.consumed).length,
       mission: {
         breakers: { ...this.mission.breakers },
         doorOpen: this.mission.doorOpen,

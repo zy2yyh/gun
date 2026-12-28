@@ -474,8 +474,12 @@ export class HudManager {
           <div class="hp-bar-track"><div id="hud-hp-fill" class="hp-bar-fill"></div></div>
         </div>
 
-        <!-- Bottom-Right Ballistics (R25 + R37 4px grid: crisp tabular-nums readout, hairline divider, [T] light & fire-mode badge!) -->
+        <!-- Bottom-Right Ballistics (R25 + R37 4px grid: crisp tabular-nums readout, hairline divider, ordnance, [T] light & fire-mode badge!) -->
         <div id="hud-ammo" class="hud-bottom-right hud-peripheral">
+          <div class="ordnance-row">
+            <span id="hud-weapon-tag" class="ordnance-weapon hidden">${t('hud.weaponRifle')}</span>
+            <span id="hud-grenades" class="ordnance-frag">${t('hud.grenadeBadge', { count: GAME_CONFIG.grenade.initialCount })}</span>
+          </div>
           <div class="ammo-top-row">
             <span id="hud-flashlight" class="flashlight-badge"><span class="fl-dot"></span><span id="hud-flashlight-text">${t('hud.flashlight')}</span></span>
             <span id="hud-firemode" class="firemode-badge tone-nominal" data-tone="nominal"><span id="hud-firemode-code">AUTO</span><span id="hud-firemode-label" class="fm-label">${t('hud.fireAuto')}</span></span>
@@ -813,6 +817,8 @@ export class HudManager {
       stanceWrap: this.root.querySelector('#hud-stance'),
       stance: this.root.querySelector('#stance-indicator'),
       ammoCard: this.root.querySelector('#hud-ammo'),
+      weaponTag: this.root.querySelector('#hud-weapon-tag'),
+      grenadesBadge: this.root.querySelector('#hud-grenades'),
       flashlightBadge: this.root.querySelector('#hud-flashlight'),
       fireMode: this.root.querySelector('#hud-firemode'),
       fireModeCode: this.root.querySelector('#hud-firemode-code'),
@@ -1033,6 +1039,14 @@ export class HudManager {
           <div class="keymap-row">
             <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
             <span class="keybind-action">${t('key.space')}</span>
+          </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">G</kbd></span>
+            <span class="keybind-action">${t('key.grenade')}</span>
+          </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">Q</kbd></span>
+            <span class="keybind-action">${t('key.heavySwitch')}</span>
           </div>
         </div>
         <div class="keymap-col">
@@ -1467,7 +1481,21 @@ export class HudManager {
       }
     }
 
-    // Bottom-right Ballistics (Restrained tabular readout + razor-thin 2px magazine/reload bar + [T] light badge!)
+    // Bottom-right Ballistics (Restrained tabular readout + razor-thin 2px magazine/reload bar + frag & heavy weapon badges!)
+    if (this.el.weaponTag) {
+      const hasHeavy = Boolean(weapon.heavyUnlocked);
+      this.el.weaponTag.classList.toggle('hidden', !hasHeavy);
+      if (hasHeavy) {
+        const isSaw = weapon.activeWeapon === 'saw';
+        this.el.weaponTag.textContent = isSaw ? t('hud.weaponSaw') : t('hud.weaponRifle');
+        this.el.weaponTag.classList.toggle('is-heavy', isSaw);
+      }
+    }
+    if (this.el.grenadesBadge && state.grenades) {
+      const gCount = Math.max(0, Math.floor(Number(state.grenades.count) || 0));
+      this.el.grenadesBadge.textContent = t('hud.grenadeBadge', { count: gCount });
+      this.el.grenadesBadge.classList.toggle('empty', gCount === 0);
+    }
     if (this.el.flashlightBadge) {
       this.el.flashlightBadge.classList.toggle('active', Boolean(weapon.flashlightOn));
     }

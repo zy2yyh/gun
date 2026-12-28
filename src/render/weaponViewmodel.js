@@ -255,6 +255,101 @@ export class WeaponViewmodel {
     this._tmpInvRoot = new THREE.Matrix4();
 
     this._buildRifleAndHands();
+    this._buildHeavySawViewmodel();
+  }
+
+  // Procedural 3D M-249 Heavy SAW Machine Gun viewmodel (hidden until picked up on map -> +0 rifle DC!)
+  _buildHeavySawViewmodel() {
+    this.sawRoot = _g();
+    this.sawRoot.name = 'heavy_saw_viewmodel_root';
+    this.sawRoot.visible = false;
+    this.root.add(this.sawRoot);
+
+    const steelDark = _sm({ color: 0x1e2630, roughness: 0.36, metalness: 0.80, emissive: 0x060b12, emissiveIntensity: 0.20 });
+    const steelSlate = _sm({ color: 0x3b4858, roughness: 0.32, metalness: 0.84 });
+    const oliveDrum = _sm({ color: 0x364831, roughness: 0.68, metalness: 0.22 });
+    const brassBelt = _sm({ color: 0xdca73e, roughness: 0.25, metalness: 0.90 });
+    const polymer = _sm({ color: 0x171c22, roughness: 0.78, metalness: 0.14 });
+    const amberSight = _sm({ color: 0xeab547, roughness: 0.3, metalness: 0.3, emissive: 0xeab547, emissiveIntensity: 1.4 });
+    const gloveMat = _sm({ color: 0x1e252e, roughness: 0.84, metalness: 0.08 });
+    const sleeveMat = _sm({ color: 0x24303c, roughness: 0.78, metalness: 0.06 });
+
+    // Heavy rectangular stamped-steel SAW receiver & top feed tray cover
+    const receiver = _m(createBeveledBoxGeometry(0.082, 0.098, 0.36, 0.006, 0.18), steelDark);
+    receiver.position.set(0, -0.004, -0.06);
+    this.sawRoot.add(receiver);
+
+    const feedCover = _m(createBeveledBoxGeometry(0.076, 0.024, 0.22, 0.004, 0.14), steelSlate);
+    feedCover.position.set(0, 0.056, -0.04);
+    this.sawRoot.add(feedCover);
+
+    // Top Picatinny rail + rugged box iron/red-dot sight
+    const topRail = _m(_bx(0.026, 0.012, 0.19), polymer);
+    topRail.position.set(0, 0.072, -0.04);
+    const opticHood = _m(createBeveledBoxGeometry(0.048, 0.044, 0.068, 0.004, 0.1), steelDark);
+    opticHood.position.set(0, 0.096, -0.02);
+    const opticDot = _m(_bx(0.006, 0.006, 0.004), amberSight);
+    opticDot.position.set(0, 0.096, -0.052);
+    this.sawRoot.add(topRail, opticHood, opticDot);
+
+    // Ventilated perforated barrel heatshield + heavy fluted barrel + flash hider + gas tube
+    const shroud = _m(createBeveledBoxGeometry(0.066, 0.062, 0.34, 0.006, 0.16), steelSlate);
+    shroud.position.set(0, 0.012, -0.40);
+    this.sawRoot.add(shroud);
+    for (let i = 0; i < 5; i += 1) {
+      const vent = _m(_bx(0.070, 0.014, 0.028), polymer);
+      vent.position.set(0, 0.024, -0.28 - i * 0.055);
+      this.sawRoot.add(vent);
+    }
+    const barrel = _m(_cy(0.015, 0.017, 0.56, 12), steelDark);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.020, -0.58);
+    const flashHider = _m(_cy(0.021, 0.018, 0.075, 10), steelSlate);
+    flashHider.rotation.x = Math.PI / 2;
+    flashHider.position.set(0, 0.020, -0.88);
+    const gasTube = _m(_cy(0.011, 0.011, 0.36, 10), steelSlate);
+    gasTube.rotation.x = Math.PI / 2;
+    gasTube.position.set(0, -0.022, -0.42);
+    this.sawRoot.add(barrel, flashHider, gasTube);
+
+    // Folding bipod legs tucked under handguard
+    for (const sx of [-1, 1]) {
+      const leg = _m(_cy(0.008, 0.007, 0.24, 8), steelDark);
+      leg.rotation.x = Math.PI / 2 + 0.08;
+      leg.position.set(sx * 0.036, -0.044, -0.46);
+      this.sawRoot.add(leg);
+    }
+
+    // 100-round olive-drab SAW box magazine + exposed linked brass 5.56mm cartridge belt!
+    const ammoDrum = _m(createBeveledBoxGeometry(0.115, 0.135, 0.115, 0.008, 0.14), oliveDrum);
+    ammoDrum.position.set(-0.022, -0.105, -0.12);
+    this.sawRoot.add(ammoDrum);
+    for (let c = 0; c < 6; c += 1) {
+      const round = _m(_cy(0.0046, 0.0046, 0.042, 8), brassBelt);
+      round.rotation.z = Math.PI / 2;
+      round.position.set(-0.048 + c * 0.005, -0.022 + c * 0.011, -0.11);
+      this.sawRoot.add(round);
+    }
+
+    // Heavy pistol grip, stock & tactical gloved hands
+    const grip = _m(createBeveledBoxGeometry(0.034, 0.115, 0.048, 0.006, 0.14), polymer);
+    grip.rotation.x = 0.26;
+    grip.position.set(0, -0.095, 0.072);
+    const rHand = _m(createBeveledBoxGeometry(0.052, 0.064, 0.082, 0.012, 0.12), gloveMat);
+    rHand.position.set(0.012, -0.085, 0.075);
+    const lHand = _m(createBeveledBoxGeometry(0.056, 0.058, 0.086, 0.012, 0.12), gloveMat);
+    lHand.position.set(-0.032, -0.048, -0.34);
+    const lArm = _m(_cy(0.042, 0.050, 0.34, 10), sleeveMat);
+    lArm.rotation.x = Math.PI / 2 - 0.28;
+    lArm.rotation.z = 0.34;
+    lArm.position.set(-0.11, -0.13, -0.16);
+    this.sawRoot.add(grip, rHand, lHand, lArm);
+
+    // Dedicated heavy muzzle flash
+    this.sawFlash = _m(_bx(0.095, 0.095, 0.12), _sm({ color: 0xffd27a, emissive: 0xff9b2a, emissiveIntensity: 3.0, transparent: true, opacity: 0.9 }));
+    this.sawFlash.position.set(0, 0.020, -0.94);
+    this.sawFlash.visible = false;
+    this.sawRoot.add(this.sawFlash);
   }
 
   _buildRifleAndHands() {
@@ -3081,6 +3176,18 @@ export class WeaponViewmodel {
     if (this.watchFaceMat) {
       this.watchFaceMat.emissiveIntensity = isIndoors ? 0.98 : 0.48;
       if (this.watchSecMat) this.watchSecMat.emissiveIntensity = isIndoors ? 0.82 : 0.38;
+    }
+
+    const isSaw = weapon.activeWeapon === 'saw';
+    if (this.sawRoot) {
+      this.weaponMesh.visible = !isSaw;
+      this.sawRoot.visible = isSaw;
+      if (this.sawFlash) {
+        this.sawFlash.visible = isSaw && weapon.muzzleFlashTimer > 0;
+        if (this.sawFlash.visible) {
+          this.sawFlash.rotation.z = Math.random() * Math.PI * 2;
+        }
+      }
     }
 
     let firedThisTick = 0;

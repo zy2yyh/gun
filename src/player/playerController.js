@@ -107,6 +107,13 @@ export class PlayerController {
     return true;
   }
 
+  heal(amount) {
+    if (amount <= 0 || this.hp <= 0 || this.hp >= this.config.maxHp) return 0;
+    const before = this.hp;
+    this.hp = Math.min(this.config.maxHp, this.hp + amount);
+    return this.hp - before;
+  }
+
   cancelSprint() {
     this.sprinting = false;
   }
