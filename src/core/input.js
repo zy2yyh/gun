@@ -12,6 +12,15 @@ export class InputManager {
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
     this.pointerLocked = false;
+    this.touchMode = Boolean(callbacks.touchMode);
+    this._touchState = {
+      forward: 0,
+      right: 0,
+      sprint: false,
+      fireHeld: false,
+      aimHeld: false,
+      interactHeld: false,
+    };
 
     this._edgeQueue = {
       jump: false,
@@ -76,9 +85,38 @@ export class InputManager {
     this._edgeQueue.firePress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this.clearTouchState();
+  }
+
+  clearTouchState() {
+    this._touchState.forward = 0;
+    this._touchState.right = 0;
+    this._touchState.sprint = false;
+    this._touchState.fireHeld = false;
+    this._touchState.aimHeld = false;
+    this._touchState.interactHeld = false;
+  }
+
+  setTouchState(patch) {
+    if (!patch) return;
+    Object.assign(this._touchState, patch);
+  }
+
+  pushTouchLook(dx = 0, dy = 0) {
+    const mx = Math.max(-180, Math.min(180, Number(dx) || 0));
+    const my = Math.max(-180, Math.min(180, Number(dy) || 0));
+    this.lookDeltaX += mx;
+    this.lookDeltaY += my;
+  }
+
+  pushTouchEdge(actionName) {
+    if (actionName && Object.prototype.hasOwnProperty.call(this._edgeQueue, actionName)) {
+      this._edgeQueue[actionName] = true;
+    }
   }
 
   requestPointerLock() {
+    if (this.touchMode) return;
     if (!this.targetElement || typeof this.targetElement.requestPointerLock !== 'function') {
       return;
     }
@@ -111,8 +149,10 @@ export class InputManager {
   }
 
   consumeFrameState() {
-    const forward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-    const right = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    const kbForward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
+    const kbRight = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    const forward = Math.max(-1, Math.min(1, kbForward + this._touchState.forward));
+    const right = Math.max(-1, Math.min(1, kbRight + this._touchState.right));
     const look = this.consumeLookDelta();
 
     const arrowYaw = (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0);
@@ -121,10 +161,10 @@ export class InputManager {
     const state = {
       forward,
       right,
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      interactHeld: this.keys.has('KeyE'),
-      fireHeld: this.mouseButtons.has(0) || this.keys.has('KeyF'),
-      aimHeld: this.mouseButtons.has(2),
+      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this._touchState.sprint,
+      interactHeld: this.keys.has('KeyE') || this._touchState.interactHeld,
+      fireHeld: this.mouseButtons.has(0) || this.keys.has('KeyF') || this._touchState.fireHeld,
+      aimHeld: this.mouseButtons.has(2) || this._touchState.aimHeld,
       jumpPressed: this._edgeQueue.jump,
       crouchToggled: this._edgeQueue.crouchToggle,
       reloadPressed: this._edgeQueue.reload,

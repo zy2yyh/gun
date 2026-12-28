@@ -35,6 +35,7 @@ import { GameRenderer } from '../render/renderer.js';
 import { computeSuppressorRainSteamIntensity } from '../render/weaponViewmodel.js';
 import { AudioSystem } from '../audio/audioSystem.js';
 import { HudManager } from '../ui/hud.js';
+import { TouchControlsOverlay, detectTouchDevice } from '../ui/touchControls.js';
 
 const SETTINGS_STORAGE_KEY = 'gun_m1_settings_v1';
 
@@ -150,7 +151,9 @@ export class GameEngine {
       }
     };
 
+    const isTouchDevice = detectTouchDevice();
     this.input = new InputManager(this.renderer.getDomElement(), {
+      touchMode: isTouchDevice,
       onPauseRequested: (reason) => this._handlePauseRequest(reason),
       onPointerLockChange: () => {},
       onEnterPressed: () => {
@@ -160,6 +163,9 @@ export class GameEngine {
       },
     });
     this.input.attach();
+    this.touchControls = new TouchControlsOverlay(this.uiRoot, this.input, {
+      onPause: () => this.pause(),
+    });
 
     // Clicking canvas during play re-locks pointer if released without pause
     this.renderer.getDomElement().addEventListener('click', () => {
@@ -344,6 +350,7 @@ export class GameEngine {
     this.phase = 'playing';
     this.audio.setPaused(false);
     this.hud.showScreen('playing');
+    this.touchControls?.setVisible(true);
     this.loop.setPaused(false);
     this.input.requestPointerLock();
     this.hud.showToast(t('toast.start'), 2.4);
@@ -360,6 +367,7 @@ export class GameEngine {
     this.input.clearAll();
     this.audio.setPaused(false);
     this.hud.showScreen('playing');
+    this.touchControls?.setVisible(true);
     this.loop.setPaused(false);
     this.input.requestPointerLock();
   }
@@ -371,6 +379,7 @@ export class GameEngine {
     this.input.exitPointerLock();
     this.audio.setPaused(true);
     this.loop.setPaused(true);
+    this.touchControls?.setVisible(false);
     this.hud.syncPauseStatus(this.mission);
     this.hud.showScreen('pause');
   }
@@ -382,6 +391,7 @@ export class GameEngine {
     this.input.exitPointerLock();
     this.audio.setPaused(true);
     this.loop.setPaused(true);
+    this.touchControls?.setVisible(false);
     this.hud.showScreen('menu');
   }
 
@@ -920,6 +930,7 @@ export class GameEngine {
     this.phase = 'result';
     this.input.clearAll();
     this.input.exitPointerLock();
+    this.touchControls?.setVisible(false);
     this.audio.stopWinchLoop();
     this.loop.setPaused(true);
     this.hud.showResult({
@@ -1082,10 +1093,19 @@ export class GameEngine {
         fps: this.loop.fps,
         interactHint: this.currentInteractHint,
         objectiveMarkers: this._buildObjectiveMarkers(),
-        pointerLocked: this.input.pointerLocked,
+        pointerLocked: this.input.pointerLocked || Boolean(this.touchControls?.enabled),
         isDeparture: this.phase === 'departure',
         isFrozen: Boolean(this._benchConfig?.freeze),
         cleanMode: Boolean(this._benchConfig?.cleanMode),
+      });
+      this.touchControls?.setVisible(
+        this.phase === 'playing' && !this._benchConfig?.cleanMode && !this.hud._photoModeHidden
+      );
+      this.touchControls?.syncContext({
+        interactHint: this.currentInteractHint,
+        crouched: this.player.crouched,
+        flashlightOn: this.weapon.flashlightOn,
+        isReloading: this.weapon.isReloading,
       });
     }
 

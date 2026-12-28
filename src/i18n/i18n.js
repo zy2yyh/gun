@@ -134,6 +134,13 @@ export const DICT = {
     'hud.extractReturn': '返回车厢继续撤离',
     'hud.extractDefault': '缆车撤离中',
     'hud.restoredToast': 'HUD 已恢复（按 H 隐藏界面）',
+    'touch.fire': '开火',
+    'touch.ads': '开镜',
+    'touch.reload': '换弹',
+    'touch.interact': '长按交互',
+    'touch.jump': '跳',
+    'touch.crouch': '蹲',
+    'touch.light': '灯',
 
     // Mission objectives & door status
     'mission.victory': '撤离成功',
@@ -300,6 +307,13 @@ export const DICT = {
     'hud.extractReturn': 'RETURN TO CABIN TO RESUME',
     'hud.extractDefault': 'EXTRACTING',
     'hud.restoredToast': 'HUD Restored (Press H to hide)',
+    'touch.fire': 'FIRE',
+    'touch.ads': 'ADS',
+    'touch.reload': 'RLD',
+    'touch.interact': 'USE',
+    'touch.jump': 'JMP',
+    'touch.crouch': 'CRH',
+    'touch.light': 'LGT',
 
     // Mission objectives & door status
     'mission.victory': 'Extraction Complete',
