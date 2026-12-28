@@ -13827,8 +13827,8 @@ test('R42 M-01A Optic Edge Rain Beads/Stock QD Sockets, Enemy Helmet Shock-Cord/
 
   // 2. Pillar 6: HUD formatKeybindLegend() & CSS tokens
   const legend = formatKeybindLegend();
-  assert.ok(Array.isArray(legend) && legend.length === 10, `formatKeybindLegend must return 10 ordered entries, got ${legend.length}`);
-  assert.deepEqual(legend.map((e) => e.key), ['WASD', 'SHIFT', 'C', 'LMB', 'RMB', 'R', 'T', 'V', 'E', 'ESC']);
+  assert.ok(Array.isArray(legend) && legend.length === 11, `formatKeybindLegend must return 11 ordered entries, got ${legend.length}`);
+  assert.deepEqual(legend.map((e) => e.key), ['WASD', 'SHIFT', 'C', 'LMB', 'RMB', 'R', 'Q', 'T', 'V', 'E', 'ESC']);
   for (const e of legend) assert.ok(typeof e.action === 'string' && e.action.length > 0, `Legend entry ${e.key} must have action label`);
   const hudSrc = fs.readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
   const cssSrc = fs.readFileSync(new URL('../src/styles/main.css', import.meta.url), 'utf8');

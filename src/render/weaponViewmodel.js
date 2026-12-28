@@ -255,6 +255,153 @@ export class WeaponViewmodel {
     this._tmpInvRoot = new THREE.Matrix4();
 
     this._buildRifleAndHands();
+    this._buildTacticalKnife();
+  }
+
+  // Procedural 3D M-09 Tactical Tanto Combat Knife (hidden while M-01A rifle is equipped -> +0 rifle DC!)
+  _buildTacticalKnife() {
+    this.knifeRoot = _g();
+    this.knifeRoot.name = 'tactical_knife_root';
+    this.knifeRoot.visible = false;
+    this.root.add(this.knifeRoot);
+
+    this.knifePivot = _g();
+    this.knifePivot.name = 'tactical_knife_pivot';
+    this.knifeRoot.add(this.knifePivot);
+
+    const bladeDarkMat = _sm({ color: 0x202833, roughness: 0.28, metalness: 0.88, emissive: 0x080f18, emissiveIntensity: 0.24 });
+    const bladeEdgeMat = _sm({ color: 0xc8d6e4, roughness: 0.16, metalness: 0.95 });
+    const guardSteelMat = _sm({ color: 0x364250, roughness: 0.36, metalness: 0.82 });
+    const gripG10Mat = _sm({ color: 0x1b222a, roughness: 0.84, metalness: 0.10 });
+    const gripCordMat = _sm({ color: 0x5c523e, roughness: 0.88, metalness: 0.06 });
+    const screwAmberMat = _sm({ color: 0xd49c36, roughness: 0.44, metalness: 0.65 });
+    const gloveMat = _sm({ color: 0x232c36, roughness: 0.82, metalness: 0.08, emissive: 0x05080d, emissiveIntensity: 0.18 });
+    const knuckleMat = _sm({ color: 0x151b22, roughness: 0.50, metalness: 0.28 });
+    const sleeveMat = _sm({ color: 0x273544, roughness: 0.76, metalness: 0.06, emissive: 0x060b12, emissiveIntensity: 0.20 });
+
+    const knifeAssembly = _g();
+    knifeAssembly.name = 'm09_tactical_knife';
+    this.knifePivot.add(knifeAssembly);
+
+    // 1. Continuous beveled Tanto blade profile via ExtrudeGeometry (zero seams, razor-clean tip!)
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(0.0, -0.013);
+    bladeShape.lineTo(0.014, -0.010); // ricasso finger choil
+    bladeShape.lineTo(0.024, -0.016);
+    bladeShape.lineTo(0.158, -0.016); // primary straight belly
+    bladeShape.lineTo(0.214, 0.002);  // crisp tanto primary tip bevel
+    bladeShape.lineTo(0.168, 0.015);  // subtle clip-point swedge
+    bladeShape.lineTo(0.0, 0.015);    // flat tactical spine
+    bladeShape.closePath();
+
+    const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+      depth: 0.0036,
+      bevelEnabled: true,
+      bevelThickness: 0.0014,
+      bevelSize: 0.0012,
+      bevelSegments: 2,
+    });
+    bladeGeo.translate(0, 0, -0.0018);
+    // Rotate +X -> -Z so blade extends cleanly forward along -Z
+    bladeGeo.rotateY(Math.PI / 2);
+    const bladeMain = _m(bladeGeo, bladeDarkMat);
+    bladeMain.position.set(0, 0.002, -0.068);
+    knifeAssembly.add(bladeMain);
+
+    // Honed steel cutting-edge bevel hugging the lower belly & tanto tip seamlessly
+    const edgeShape = new THREE.Shape();
+    edgeShape.moveTo(0.024, -0.0172);
+    edgeShape.lineTo(0.159, -0.0172);
+    edgeShape.lineTo(0.2155, 0.002);
+    edgeShape.lineTo(0.157, -0.0125);
+    edgeShape.lineTo(0.024, -0.0125);
+    edgeShape.closePath();
+    const edgeGeo = new THREE.ExtrudeGeometry(edgeShape, {
+      depth: 0.0018,
+      bevelEnabled: false,
+    });
+    edgeGeo.translate(0, 0, -0.0009);
+    edgeGeo.rotateY(Math.PI / 2);
+    const bladeEdge = _m(edgeGeo, bladeEdgeMat);
+    bladeEdge.position.set(0, 0.002, -0.068);
+    knifeAssembly.add(bladeEdge);
+
+    // Machined recessed blood-groove fuller & restrained dark spine jimping notches
+    for (const sx of [-1, 1]) {
+      const fuller = _m(_bx(0.0010, 0.0044, 0.112), guardSteelMat);
+      fuller.position.set(sx * 0.0032, 0.007, -0.148);
+      knifeAssembly.add(fuller);
+    }
+    for (let i = 0; i < 6; i += 1) {
+      const notch = _m(_bx(0.0046, 0.0018, 0.0042), guardSteelMat);
+      notch.position.set(0, 0.0182, -0.084 - i * 0.0095);
+      knifeAssembly.add(notch);
+    }
+
+    // 2. Sculpted double-lug steel crossguard
+    const guard = _m(createBeveledBoxGeometry(0.018, 0.056, 0.013, 0.0025, 0.08), guardSteelMat);
+    guard.position.set(0, 0.0, -0.062);
+    knifeAssembly.add(guard);
+
+    // 3. Contoured G10 handle scales + tactical paracord ribs + amber hex screws + glass-breaker pommel
+    const handleCore = _m(createBeveledBoxGeometry(0.024, 0.032, 0.124, 0.0055, 0.12), gripG10Mat);
+    handleCore.position.set(0, 0.0, 0.004);
+    knifeAssembly.add(handleCore);
+
+    for (let r = 0; r < 5; r += 1) {
+      const rib = _m(_tor(0.0156, 0.0026, 6, 12), gripCordMat);
+      rib.scale.set(0.86, 1.15, 1.0);
+      rib.position.set(0, 0.0, -0.038 + r * 0.020);
+      knifeAssembly.add(rib);
+    }
+    for (const bz of [-0.034, 0.036]) {
+      for (const sx of [-1, 1]) {
+        const bolt = _m(_cy(0.0028, 0.0028, 0.0022, 6), screwAmberMat);
+        bolt.rotation.z = Math.PI / 2;
+        bolt.position.set(sx * 0.0124, 0.0, bz);
+        knifeAssembly.add(bolt);
+      }
+    }
+    const pommel = _m(_cy(0.003, 0.012, 0.018, 6), guardSteelMat);
+    pommel.rotation.x = Math.PI / 2;
+    pommel.position.set(0, 0.0, 0.074);
+    knifeAssembly.add(pommel);
+
+    // 4. Sculpted tactical gloved right hand & Gore-Tex forearm clearly framed gripping the M-09
+    const rightHand = _g();
+    rightHand.position.set(0.004, -0.008, 0.008);
+    const palm = _m(createBeveledBoxGeometry(0.048, 0.056, 0.082, 0.011, 0.12), gloveMat);
+    palm.position.set(0.010, -0.004, 0.004);
+    rightHand.add(palm);
+
+    const knuckleGuard = _m(createBeveledBoxGeometry(0.052, 0.015, 0.064, 0.004, 0.08), knuckleMat);
+    knuckleGuard.position.set(0.008, 0.022, -0.010);
+    rightHand.add(knuckleGuard);
+
+    for (let f = 0; f < 4; f += 1) {
+      const finger = _m(_cy(0.0082, 0.0074, 0.050, 8), gloveMat);
+      finger.rotation.z = Math.PI / 2;
+      finger.position.set(-0.006, -0.026, -0.032 + f * 0.0185);
+      rightHand.add(finger);
+    }
+    const thumb = _m(_cy(0.0094, 0.0080, 0.056, 8), gloveMat);
+    thumb.rotation.x = Math.PI / 2 - 0.25;
+    thumb.rotation.z = 0.22;
+    thumb.position.set(-0.018, 0.019, -0.026);
+    rightHand.add(thumb);
+
+    const wristCuff = _m(_cy(0.035, 0.040, 0.044, 10), knuckleMat);
+    wristCuff.rotation.x = Math.PI / 2 - 0.16;
+    wristCuff.position.set(0.016, -0.016, 0.070);
+    rightHand.add(wristCuff);
+
+    const forearm = _m(_cy(0.042, 0.052, 0.28, 10), sleeveMat);
+    forearm.rotation.x = Math.PI / 2 - 0.24;
+    forearm.rotation.z = -0.14;
+    forearm.position.set(0.048, -0.064, 0.205);
+    rightHand.add(forearm);
+
+    knifeAssembly.add(rightHand);
   }
 
   _buildRifleAndHands() {
@@ -3083,6 +3230,121 @@ export class WeaponViewmodel {
       if (this.watchSecMat) this.watchSecMat.emissiveIntensity = isIndoors ? 0.82 : 0.38;
     }
 
+    const isKnife = weapon.activeWeapon === 'knife';
+    const switchDip = typeof weapon.getSwitchOffset01 === 'function' ? weapon.getSwitchOffset01() : 0;
+    if (this.knifeRoot) {
+      this.weaponMesh.visible = !isKnife;
+      this.knifeRoot.visible = isKnife;
+    }
+
+    if (isKnife && this.knifeRoot && this.knifePivot) {
+      this.muzzleFlashGroup.visible = false;
+      this.muzzleLight.intensity = 0;
+      if (this.laserBeam) this.laserBeam.visible = false;
+      if (this.corditeVaporPoints) this.corditeVaporPoints.visible = false;
+
+      // Update look sway & sprint blend smoothly for knife handling
+      if (this._prevYaw === null) {
+        this._prevYaw = player.yaw;
+        this._prevPitch = player.pitch;
+      }
+      let dYaw = player.yaw - this._prevYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      const dPitch = player.pitch - this._prevPitch;
+      this._prevYaw = player.yaw;
+      this._prevPitch = player.pitch;
+      this._swayYaw = Math.max(-0.08, Math.min(0.08, this._swayYaw + dYaw * 0.34));
+      this._swayPitch = Math.max(-0.06, Math.min(0.06, this._swayPitch + dPitch * 0.34));
+      const kDecay = Math.min(1, dt * 11.0);
+      this._swayYaw += (0 - this._swayYaw) * kDecay;
+      this._swayPitch += (0 - this._swayPitch) * kDecay;
+      const targetSprint = player.sprinting ? 1 : 0;
+      this._sprintBlend += (targetSprint - this._sprintBlend) * Math.min(1, dt * 9.5);
+
+      const breathTime = typeof elapsedTimeSeconds === 'number' ? elapsedTimeSeconds : this._idleTime;
+      const breath = computeErgonomicBreathSettle(breathTime, false, player.sprinting ? 0.6 : 1.0, Boolean(isFrozen));
+
+      // Melee swing animation: alternating diagonal light slash vs forward heavy lunge stab
+      let swingX = 0;
+      let swingY = 0;
+      let swingZ = 0;
+      let swingRx = 0;
+      let swingRy = 0;
+      let swingRz = 0;
+      const swingProg = typeof weapon.getKnifeSwingProgress === 'function' ? weapon.getKnifeSwingProgress() : 0;
+      if (swingProg > 0 && swingProg < 1) {
+        if (weapon.knifeSwingType === 'heavy') {
+          if (swingProg < 0.28) {
+            const w = smoothstep01(swingProg / 0.28);
+            swingX = 0.06 * w;
+            swingY = -0.03 * w;
+            swingZ = 0.11 * w;
+            swingRx = 0.28 * w;
+            swingRz = -0.35 * w;
+          } else if (swingProg < 0.56) {
+            const s = smoothstep01((swingProg - 0.28) / 0.28);
+            swingX = THREE.MathUtils.lerp(0.06, -0.14, s);
+            swingY = THREE.MathUtils.lerp(-0.03, 0.04, s);
+            swingZ = THREE.MathUtils.lerp(0.11, -0.24, s);
+            swingRx = THREE.MathUtils.lerp(0.28, -0.32, s);
+            swingRy = THREE.MathUtils.lerp(0.0, 0.42, s);
+            swingRz = THREE.MathUtils.lerp(-0.35, 0.68, s);
+          } else {
+            const r = smoothstep01((swingProg - 0.56) / 0.44);
+            swingX = -0.14 * (1 - r);
+            swingY = 0.04 * (1 - r);
+            swingZ = -0.24 * (1 - r);
+            swingRx = -0.32 * (1 - r);
+            swingRy = 0.42 * (1 - r);
+            swingRz = 0.68 * (1 - r);
+          }
+        } else {
+          const dir = (weapon.knifeSwingIndex || 0) % 2 === 1 ? 1 : -1;
+          const arc = Math.sin(swingProg * Math.PI);
+          const sweep = Math.sin((swingProg - 0.18) * Math.PI);
+          swingX = -0.24 * dir * arc + 0.06 * dir * (1 - arc);
+          swingY = 0.05 * Math.sin(swingProg * Math.PI * 2) - 0.04 * arc;
+          swingZ = -0.14 * arc;
+          swingRx = -0.35 * arc;
+          swingRy = 0.92 * dir * sweep;
+          swingRz = 1.15 * dir * arc;
+        }
+      }
+
+      // KeyV blade inspection choreography
+      let kInspX = 0;
+      let kInspY = 0;
+      let kInspZ = 0;
+      let kInspRx = 0;
+      let kInspRy = 0;
+      let kInspRz = 0;
+      if (weapon.isInspecting) {
+        const ip = weapon.getInspectProgress();
+        const env = Math.sin(ip * Math.PI);
+        kInspX = -0.11 * env;
+        kInspY = 0.065 * env;
+        kInspZ = 0.045 * env;
+        kInspRx = 0.28 * env;
+        kInspRy = Math.sin(ip * Math.PI * 2) * 0.95;
+        kInspRz = 0.65 * env;
+      }
+
+      this.root.position.set(
+        0.185 + (player.bobOffsetX || 0) * 0.65 + breath.swayX - this._swayYaw * 0.36 - this._sprintBlend * 0.03 + kInspX,
+        -0.125 + (player.bobOffsetY || 0) * 0.65 + breath.swayY + this._swayPitch * 0.28 - this._sprintBlend * 0.04 - switchDip * 0.20 + kInspY,
+        -0.34 + this._sprintBlend * 0.02 + kInspZ
+      );
+      this.root.rotation.set(
+        0.34 - this._swayPitch * 0.6 - this._sprintBlend * 0.18 - switchDip * 0.55 + kInspRx,
+        0.38 + this._swayYaw * 0.8 + this._sprintBlend * 0.25 + kInspRy,
+        0.16 + breath.rollRad - this._swayYaw * 0.6 + kInspRz
+      );
+      this.knifePivot.position.set(swingX, swingY, swingZ);
+      this.knifePivot.rotation.set(swingRx, swingRy, swingRz);
+      return;
+    }
+
     let firedThisTick = 0;
     if (weapon.shotsFired !== this._lastShotCount) {
       if (weapon.shotsFired > this._lastShotCount) {
@@ -3643,6 +3905,7 @@ export class WeaponViewmodel {
         - reloadTilt * 0.045
         - this._sprintBlend * 0.055
         - wallEased * 0.06
+        - switchDip * 0.19
         + inspPosY,
       hipZ + (adsZ - hipZ) * adsEase
         + kickZ
@@ -3656,6 +3919,7 @@ export class WeaponViewmodel {
         - this._swayPitch * 0.65
         - this._sprintBlend * 0.24
         + wallEased * 0.52
+        - switchDip * 0.52
         + inspRotX,
       weapon.recoilYaw * 0.75
         + this._swayYaw * 0.8

@@ -188,6 +188,9 @@ export class PlayerController {
     } else if (this.sprinting) {
       targetSpeed = this.config.sprintSpeed;
     }
+    if (Number.isFinite(input.speedMultiplier) && input.speedMultiplier > 0) {
+      targetSpeed *= input.speedMultiplier;
+    }
 
     // World XZ movement vectors from yaw (yaw=0 -> forward = (0, -1), right = (1, 0))
     const fwdX = -Math.sin(this.yaw);

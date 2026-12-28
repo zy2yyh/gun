@@ -19,8 +19,11 @@ export class InputManager {
       reload: false,
       interactPress: false,
       firePress: false,
+      secondaryPress: false,
       flashlightToggle: false,
       inspect: false,
+      weaponSwitch: false,
+      selectWeapon: null,
     };
 
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -28,6 +31,7 @@ export class InputManager {
     this._onMouseDown = this._onMouseDown.bind(this);
     this._onMouseUp = this._onMouseUp.bind(this);
     this._onMouseMove = this._onMouseMove.bind(this);
+    this._onWheel = this._onWheel.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
     this._onBlur = this._onBlur.bind(this);
     this._onVisibilityChange = this._onVisibilityChange.bind(this);
@@ -44,6 +48,7 @@ export class InputManager {
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('mouseup', this._onMouseUp);
     window.addEventListener('mousemove', this._onMouseMove);
+    window.addEventListener('wheel', this._onWheel, { passive: true });
     window.addEventListener('contextmenu', this._onContextMenu);
     window.addEventListener('blur', this._onBlur);
     document.addEventListener('visibilitychange', this._onVisibilityChange);
@@ -58,6 +63,7 @@ export class InputManager {
     window.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('mouseup', this._onMouseUp);
     window.removeEventListener('mousemove', this._onMouseMove);
+    window.removeEventListener('wheel', this._onWheel);
     window.removeEventListener('contextmenu', this._onContextMenu);
     window.removeEventListener('blur', this._onBlur);
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
@@ -74,8 +80,11 @@ export class InputManager {
     this._edgeQueue.reload = false;
     this._edgeQueue.interactPress = false;
     this._edgeQueue.firePress = false;
+    this._edgeQueue.secondaryPress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.weaponSwitch = false;
+    this._edgeQueue.selectWeapon = null;
   }
 
   requestPointerLock() {
@@ -130,8 +139,11 @@ export class InputManager {
       reloadPressed: this._edgeQueue.reload,
       interactPressed: this._edgeQueue.interactPress,
       firePressed: this._edgeQueue.firePress,
+      secondaryPressed: this._edgeQueue.secondaryPress,
       flashlightToggled: this._edgeQueue.flashlightToggle,
       inspectPressed: this._edgeQueue.inspect,
+      weaponSwitchPressed: this._edgeQueue.weaponSwitch,
+      selectWeapon: this._edgeQueue.selectWeapon,
       lookDeltaX: look.dx + arrowYaw * 14,
       lookDeltaY: look.dy + arrowPitch * 10,
     };
@@ -141,8 +153,11 @@ export class InputManager {
     this._edgeQueue.reload = false;
     this._edgeQueue.interactPress = false;
     this._edgeQueue.firePress = false;
+    this._edgeQueue.secondaryPress = false;
     this._edgeQueue.flashlightToggle = false;
     this._edgeQueue.inspect = false;
+    this._edgeQueue.weaponSwitch = false;
+    this._edgeQueue.selectWeapon = null;
 
     return state;
   }
@@ -160,7 +175,7 @@ export class InputManager {
 
     if (
       this.pointerLocked &&
-      ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'KeyC', 'KeyT', 'KeyV', 'ShiftLeft', 'ShiftRight'].includes(code)
+      ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'KeyC', 'KeyT', 'KeyV', 'KeyQ', 'Digit1', 'Digit2', 'ShiftLeft', 'ShiftRight'].includes(code)
     ) {
       event.preventDefault();
     }
@@ -173,6 +188,9 @@ export class InputManager {
       if (code === 'KeyF') this._edgeQueue.firePress = true;
       if (code === 'KeyT') this._edgeQueue.flashlightToggle = true;
       if (code === 'KeyV') this._edgeQueue.inspect = true;
+      if (code === 'KeyQ') this._edgeQueue.weaponSwitch = true;
+      if (code === 'Digit1') this._edgeQueue.selectWeapon = 'rifle';
+      if (code === 'Digit2') this._edgeQueue.selectWeapon = 'knife';
     }
     this.keys.add(code);
   }
@@ -186,7 +204,17 @@ export class InputManager {
     if (event.button === 0 && !this.mouseButtons.has(0)) {
       this._edgeQueue.firePress = true;
     }
+    if (event.button === 2 && !this.mouseButtons.has(2)) {
+      this._edgeQueue.secondaryPress = true;
+    }
     this.mouseButtons.add(event.button);
+  }
+
+  _onWheel(event) {
+    if (!this.pointerLocked) return;
+    if (Math.abs(event.deltaY || 0) >= 8) {
+      this._edgeQueue.weaponSwitch = true;
+    }
   }
 
   _onMouseUp(event) {

@@ -74,6 +74,20 @@ export const GAME_CONFIG = {
     },
   },
 
+  knife: {
+    name: 'M-09 战术直刀',
+    lightDamage: 55,
+    heavyDamage: 100,
+    backstabMultiplier: 2.0,
+    reach: 2.25,
+    lightCooldown: 0.42,
+    heavyCooldown: 0.78,
+    lightSwingDuration: 0.30,
+    heavySwingDuration: 0.48,
+    switchDuration: 0.28,
+    speedMultiplier: 1.14,
+  },
+
   mission: {
     breakerInteractRange: 2.0,
     breakerHoldDuration: 1.5,

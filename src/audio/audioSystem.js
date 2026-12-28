@@ -2493,6 +2493,46 @@ export class AudioSystem {
     for (const [d, f, pk] of [[0.045, 1480, 0.028], [0.115, 2180, 0.020]]) this._tone('triangle', f, f * 0.68, pk, 0.036, now + d, 0.0005);
   }
 
+  playWeaponSwitch(toWeapon = 'rifle') {
+    this.onVisualCue(t(toWeapon === 'knife' ? 'cue.equipKnife' : 'cue.equipRifle'), false);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    if (toWeapon === 'knife') {
+      // Crisp Kydex sheath draw & honed steel ring
+      this._noise('bandpass', 2400, 2.4, 0.12, 0.09, now, 3600);
+      this._tone('sine', 2850, 1980, 0.065, 0.14, now + 0.02, 0.0006);
+      this._tone('triangle', 4280, 3150, 0.036, 0.11, now + 0.03, 0.0005);
+    } else {
+      // Tactical rifle sling rustle + receiver shoulder seat
+      this._noise('bandpass', 720, 1.6, 0.10, 0.12, now, 420);
+      this._tone('triangle', 540, 220, 0.09, 0.055, now + 0.06, 0.0008);
+    }
+  }
+
+  playKnifeSwing(isHeavy = false) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const dur = isHeavy ? 0.19 : 0.12;
+    this._noise('bandpass', isHeavy ? 640 : 1080, 1.4, isHeavy ? 0.18 : 0.13, dur, now, isHeavy ? 260 : 480);
+    this._tone('sine', isHeavy ? 240 : 380, isHeavy ? 90 : 150, isHeavy ? 0.08 : 0.05, dur, now, 0.0006);
+  }
+
+  playKnifeHit(surface = 'concrete', isBackstab = false) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    if (surface === 'enemy' || surface === 'flesh') {
+      this._noise('lowpass', isBackstab ? 880 : 620, 0, isBackstab ? 0.28 : 0.20, 0.11, now);
+      this._tone('triangle', isBackstab ? 165 : 132, 38, isBackstab ? 0.28 : 0.21, 0.12, now);
+      if (isBackstab) this._tone('sine', 1620, 920, 0.09, 0.07, now + 0.015);
+    } else if (surface === 'metal' || surface === 'electric') {
+      this._tone('sine', 2480 + Math.random() * 420, 1450, 0.14, 0.16, now);
+      this._noise('highpass', 2800, 0, 0.11, 0.07, now);
+    } else {
+      this._noise('bandpass', 1550, 1.8, 0.14, 0.08, now, 680);
+      this._tone('triangle', 680, 240, 0.07, 0.055, now);
+    }
+  }
+
   playFlashlightToggle(isOn = true) {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;

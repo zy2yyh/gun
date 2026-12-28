@@ -13,9 +13,22 @@ export function updateBarrelHeat(current, firedShots = 0, dt = 0) {
   return Math.max(0, Math.min(1, cooled + shots * 0.14));
 }
 
+export const WEAPON_SLOT = {
+  RIFLE: 'rifle',
+  KNIFE: 'knife',
+};
+
+// Pure deterministic melee damage solver supporting light slash, heavy thrust & stealth backstab!
+export function computeKnifeDamage(attackType = 'light', isBackstab = false, knifeConfig = GAME_CONFIG.knife) {
+  const cfg = knifeConfig || GAME_CONFIG.knife;
+  const base = attackType === 'heavy' ? cfg.heavyDamage : cfg.lightDamage;
+  return isBackstab ? Math.round(base * (cfg.backstabMultiplier || 2.0)) : base;
+}
+
 export class WeaponSystem {
-  constructor(config = GAME_CONFIG.weapon, rng = createSeededRng(GAME_CONFIG.seed + 7)) {
+  constructor(config = GAME_CONFIG.weapon, rng = createSeededRng(GAME_CONFIG.seed + 7), knifeConfig = GAME_CONFIG.knife) {
     this.config = config;
+    this.knifeConfig = knifeConfig || GAME_CONFIG.knife;
     this._rngFactory = () => createSeededRng(GAME_CONFIG.seed + 7);
     this.rng = rng;
     this.reset();
@@ -23,6 +36,18 @@ export class WeaponSystem {
 
   reset(seedOffset = 7) {
     this.rng = createSeededRng(GAME_CONFIG.seed + seedOffset);
+    this.activeWeapon = WEAPON_SLOT.RIFLE;
+    this.pendingWeapon = null;
+    this.switchTimer = 0;
+    this.switchDuration = this.knifeConfig.switchDuration || 0.28;
+    this._switchSwapped = false;
+
+    this.knifeCooldown = 0;
+    this.knifeSwingTimer = 0;
+    this.knifeSwingDuration = 0;
+    this.knifeSwingType = 'light';
+    this.knifeSwingIndex = 0;
+
     this.mag = this.config.magSize;
     this.reserve = this.config.initialReserve;
     this.isReloading = false;
@@ -46,6 +71,52 @@ export class WeaponSystem {
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.kills = 0;
+    this.meleeKills = 0;
+  }
+
+  isKnifeEquipped() {
+    return this.activeWeapon === WEAPON_SLOT.KNIFE;
+  }
+
+  isSwitchingWeapon() {
+    return this.switchTimer > 0 && this.pendingWeapon !== null;
+  }
+
+  // Smooth 0 -> 1 -> 0 holster/draw dip curve during Q weapon switch
+  getSwitchOffset01() {
+    if (!this.isSwitchingWeapon()) return 0;
+    const p = 1 - this.switchTimer / Math.max(0.05, this.switchDuration);
+    return Math.sin(Math.max(0, Math.min(1, p)) * Math.PI);
+  }
+
+  getKnifeSwingProgress() {
+    if (this.knifeSwingTimer <= 0 || this.knifeSwingDuration <= 0) return 0;
+    return Math.max(0, Math.min(1, 1 - this.knifeSwingTimer / this.knifeSwingDuration));
+  }
+
+  requestWeaponSwitch(targetSlot) {
+    const slot = targetSlot === WEAPON_SLOT.KNIFE ? WEAPON_SLOT.KNIFE : WEAPON_SLOT.RIFLE;
+    const effectiveCurrent = this.pendingWeapon || this.activeWeapon;
+    if (slot === effectiveCurrent) return false;
+    // Cancel active reload / inspect immediately when switching weapons
+    if (this.isReloading) {
+      this.isReloading = false;
+      this.reloadTimer = 0;
+    }
+    if (this.isInspecting) {
+      this.cancelInspect();
+    }
+    this.pendingWeapon = slot;
+    this.switchTimer = this.switchDuration;
+    this._switchSwapped = false;
+    this.knifeSwingTimer = 0;
+    return true;
+  }
+
+  toggleWeapon() {
+    const effectiveCurrent = this.pendingWeapon || this.activeWeapon;
+    const next = effectiveCurrent === WEAPON_SLOT.RIFLE ? WEAPON_SLOT.KNIFE : WEAPON_SLOT.RIFLE;
+    return this.requestWeaponSwitch(next);
   }
 
   getFireInterval() {
@@ -83,6 +154,7 @@ export class WeaponSystem {
   }
 
   startReload() {
+    if (this.isKnifeEquipped() || this.isSwitchingWeapon()) return false;
     if (this.isReloading) return false;
     if (this.mag >= this.config.magSize) return false;
     if (this.reserve <= 0) return false;
@@ -100,6 +172,11 @@ export class WeaponSystem {
   recordHit(isKill = false) {
     this.shotsHit += 1;
     if (isKill) this.kills += 1;
+  }
+
+  recordMeleeKill() {
+    this.kills += 1;
+    this.meleeKills += 1;
   }
 
   getDamageForPart(part) {
@@ -133,10 +210,14 @@ export class WeaponSystem {
     return Math.max(0, Math.min(1, 1 - this.inspectTimer / dur));
   }
 
-  // Advances weapon timers, reload completion, ADS blend, recoil/spread recovery, and firing decision.
+  // Advances weapon timers, weapon switch (Q/1/2), melee knife attacks, reload completion, ADS blend, recoil/spread recovery, and firing decision.
   update(dt, input) {
     const result = {
       fired: false,
+      meleeAttack: null,
+      weaponSwitchStarted: false,
+      weaponSwappedTo: null,
+      activeWeapon: this.activeWeapon,
       reloadStarted: false,
       reloadWasEmpty: false,
       boltSlapTriggered: false,
@@ -154,19 +235,52 @@ export class WeaponSystem {
       shotSpreadY: 0,
     };
 
+    if (input?.selectWeapon) {
+      if (this.requestWeaponSwitch(input.selectWeapon)) {
+        result.weaponSwitchStarted = true;
+        result.weaponSwappedTo = this.pendingWeapon;
+      }
+    } else if (input?.weaponSwitchPressed) {
+      if (this.toggleWeapon()) {
+        result.weaponSwitchStarted = true;
+        result.weaponSwappedTo = this.pendingWeapon;
+      }
+    }
+
+    // Advance weapon holster/draw swap timer
+    if (this.switchTimer > 0) {
+      this.switchTimer = Math.max(0, this.switchTimer - dt);
+      if (!this._switchSwapped && this.switchTimer <= this.switchDuration * 0.5 && this.pendingWeapon) {
+        this.activeWeapon = this.pendingWeapon;
+        this._switchSwapped = true;
+      }
+      if (this.switchTimer <= 0) {
+        if (this.pendingWeapon) this.activeWeapon = this.pendingWeapon;
+        this.pendingWeapon = null;
+        this._switchSwapped = false;
+      }
+    }
+    result.activeWeapon = this.activeWeapon;
+
+    if (this.knifeCooldown > 0) this.knifeCooldown = Math.max(0, this.knifeCooldown - dt);
+    if (this.knifeSwingTimer > 0) this.knifeSwingTimer = Math.max(0, this.knifeSwingTimer - dt);
+
     if (input?.flashlightToggled) {
       this.toggleFlashlight();
       result.flashlightToggled = true;
       result.flashlightOn = this.flashlightOn;
     }
 
-    // Any combat or movement-priority action (fire, ADS, reload, sprint) interrupts weapon inspect immediately!
+    // Any combat or movement-priority action interrupts weapon inspect immediately!
     const wantsToFire = Boolean(input.fireHeld || input.firePressed);
+    const wantsHeavyMelee = this.isKnifeEquipped() && Boolean(input.secondaryPressed);
     const interruptInspect = Boolean(
       wantsToFire ||
-      input.aimHeld ||
+      wantsHeavyMelee ||
+      (!this.isKnifeEquipped() && input.aimHeld) ||
       input.reloadPressed ||
       this.isReloading ||
+      this.isSwitchingWeapon() ||
       input.isSprinting
     );
     if (this.isInspecting && interruptInspect) {
@@ -188,8 +302,8 @@ export class WeaponSystem {
     if (this.muzzleFlashTimer > 0) this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
     if (this.emptyClickCooldown > 0) this.emptyClickCooldown = Math.max(0, this.emptyClickCooldown - dt);
 
-    // Reload timer
-    if (this.isReloading) {
+    // Reload timer (only while rifle is active)
+    if (this.isReloading && !this.isKnifeEquipped()) {
       this.reloadTimer -= dt;
       if (this.lastReloadWasEmpty && !this._boltSlapPlayed && this.getReloadProgress() >= 0.79) {
         this._boltSlapPlayed = true;
@@ -206,25 +320,53 @@ export class WeaponSystem {
       }
     }
 
-    // Manual reload trigger
+    // Manual reload trigger (rifle only)
     if (input.reloadPressed && this.startReload()) {
       result.reloadStarted = true;
       result.reloadWasEmpty = this.lastReloadWasEmpty;
     }
 
-    // ADS transition (disabled while reloading)
-    const targetAds = input.aimHeld && !this.isReloading ? 1 : 0;
+    // ADS transition (disabled while reloading, switching, or holding knife)
+    const targetAds = !this.isKnifeEquipped() && !this.isSwitchingWeapon() && input.aimHeld && !this.isReloading ? 1 : 0;
     const adsStep = Math.min(1, dt * GAME_CONFIG.player.adsTransitionSpeed);
     this.adsBlend += (targetAds - this.adsBlend) * adsStep;
     if (Math.abs(this.adsBlend - targetAds) < 0.001) this.adsBlend = targetAds;
 
-    // Firing cancels sprint first
-    if (wantsToFire && input.isSprinting) {
+    // Attacking cancels sprint first
+    if ((wantsToFire || wantsHeavyMelee) && input.isSprinting && !this.isSwitchingWeapon()) {
       result.cancelSprint = true;
     }
 
-    // Cannot fire while reloading
-    if (wantsToFire && !this.isReloading && this.fireCooldown <= 0) {
+    if (this.isKnifeEquipped()) {
+      // Tactical Knife melee attacks: LMB / F = fast slash (55), RMB = heavy lunge stab (100)
+      if (!this.isSwitchingWeapon() && this.knifeCooldown <= 0) {
+        if (wantsHeavyMelee) {
+          this.knifeSwingType = 'heavy';
+          this.knifeSwingDuration = this.knifeConfig.heavySwingDuration;
+          this.knifeSwingTimer = this.knifeSwingDuration;
+          this.knifeCooldown = this.knifeConfig.heavyCooldown;
+          this.knifeSwingIndex += 1;
+          result.meleeAttack = {
+            type: 'heavy',
+            damage: this.knifeConfig.heavyDamage,
+            reach: this.knifeConfig.reach,
+            swingIndex: this.knifeSwingIndex,
+          };
+        } else if (wantsToFire) {
+          this.knifeSwingType = 'light';
+          this.knifeSwingDuration = this.knifeConfig.lightSwingDuration;
+          this.knifeSwingTimer = this.knifeSwingDuration;
+          this.knifeCooldown = this.knifeConfig.lightCooldown;
+          this.knifeSwingIndex += 1;
+          result.meleeAttack = {
+            type: 'light',
+            damage: this.knifeConfig.lightDamage,
+            reach: this.knifeConfig.reach,
+            swingIndex: this.knifeSwingIndex,
+          };
+        }
+      }
+    } else if (wantsToFire && !this.isReloading && !this.isSwitchingWeapon() && this.fireCooldown <= 0) {
       if (this.mag > 0) {
         this.mag -= 1;
         this.shotsFired += 1;

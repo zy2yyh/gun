@@ -1353,6 +1353,29 @@ html, body {
   50% { opacity: 0.54; }
 }
 
+.weapon-slot-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.weapon-slot-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #84919E;
+  text-transform: uppercase;
+}
+
+.weapon-slot-badge.is-knife {
+  color: #EAB547;
+}
+
+.crosshair.is-knife .ch-line {
+  opacity: 0.35;
+}
+
 .ammo-top-row {
   display: flex;
   align-items: baseline;

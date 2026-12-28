@@ -37,6 +37,7 @@ export function formatKeybindLegend() {
     { key: 'LMB', action: t('key.lmb') },
     { key: 'RMB', action: t('key.rmb') },
     { key: 'R', action: t('key.r') },
+    { key: 'Q', action: t('key.q') },
     { key: 'T', action: t('key.t') },
     { key: 'V', action: t('key.v') },
     { key: 'E', action: t('key.e') },
@@ -266,6 +267,7 @@ export function computeHealthPulseState(hp = 100, maxHp = 100) {
 }
 
 export function formatFireModeBadge(fireMode = 'auto', isReloading = false, ammo = 30) {
+  if (fireMode === 'melee') return { code: 'BLADE', label: t('hud.fireMelee'), tone: 'nominal' };
   if (isReloading) return { code: 'RLD', label: t('hud.fireReload'), tone: 'caution' };
   if ((Number(ammo) || 0) <= 0) return { code: 'DRY', label: t('hud.fireDry'), tone: 'danger' };
   if (fireMode === 'semi') return { code: 'SEMI', label: t('hud.fireSemi'), tone: 'nominal' };
@@ -474,8 +476,11 @@ export class HudManager {
           <div class="hp-bar-track"><div id="hud-hp-fill" class="hp-bar-fill"></div></div>
         </div>
 
-        <!-- Bottom-Right Ballistics (R25 + R37 4px grid: crisp tabular-nums readout, hairline divider, [T] light & fire-mode badge!) -->
+        <!-- Bottom-Right Ballistics (R25 + R37 4px grid: crisp tabular-nums readout, hairline divider, [Q] weapon slot, [T] light & fire-mode badge!) -->
         <div id="hud-ammo" class="hud-bottom-right hud-peripheral">
+          <div class="weapon-slot-row">
+            <span id="hud-weapon-slot" class="weapon-slot-badge">${t('hud.weaponRifle')}</span>
+          </div>
           <div class="ammo-top-row">
             <span id="hud-flashlight" class="flashlight-badge"><span class="fl-dot"></span><span id="hud-flashlight-text">${t('hud.flashlight')}</span></span>
             <span id="hud-firemode" class="firemode-badge tone-nominal" data-tone="nominal"><span id="hud-firemode-code">AUTO</span><span id="hud-firemode-label" class="fm-label">${t('hud.fireAuto')}</span></span>
@@ -813,6 +818,7 @@ export class HudManager {
       stanceWrap: this.root.querySelector('#hud-stance'),
       stance: this.root.querySelector('#stance-indicator'),
       ammoCard: this.root.querySelector('#hud-ammo'),
+      weaponSlot: this.root.querySelector('#hud-weapon-slot'),
       flashlightBadge: this.root.querySelector('#hud-flashlight'),
       fireMode: this.root.querySelector('#hud-firemode'),
       fireModeCode: this.root.querySelector('#hud-firemode-code'),
@@ -1059,6 +1065,7 @@ export class HudManager {
     if (this.el.zone) this.el.zone.textContent = translateZoneName('检修隧道');
     if (this.el.extractionTitle) this.el.extractionTitle.textContent = t('hud.extractDefault');
     if (this.el.pillAlarmText) this.el.pillAlarmText.textContent = t('hud.alarm');
+    if (this.el.weaponSlot) this.el.weaponSlot.textContent = this.el.weaponSlot.classList.contains('is-knife') ? t('hud.weaponKnife') : t('hud.weaponRifle');
     if (this.el.flashlightText) this.el.flashlightText.textContent = t('hud.flashlight');
     if (this.el.pointerHintText) this.el.pointerHintText.textContent = t('hud.pointerHint');
     this._lastStance = '';
@@ -1467,82 +1474,114 @@ export class HudManager {
       }
     }
 
-    // Bottom-right Ballistics (Restrained tabular readout + razor-thin 2px magazine/reload bar + [T] light badge!)
+    // Bottom-right Ballistics (Restrained tabular readout + razor-thin 2px magazine/reload bar + [Q] weapon slot + [T] light badge!)
+    const isKnife = weapon.activeWeapon === 'knife';
+    if (this.el.weaponSlot) {
+      this.el.weaponSlot.textContent = isKnife ? t('hud.weaponKnife') : t('hud.weaponRifle');
+      this.el.weaponSlot.classList.toggle('is-knife', isKnife);
+    }
     if (this.el.flashlightBadge) {
       this.el.flashlightBadge.classList.toggle('active', Boolean(weapon.flashlightOn));
     }
-    this._syncFireMode(weapon.fireMode, Boolean(weapon.isReloading), weapon.mag);
-    const ammoAlert = getAmmoAlertLevel(weapon.mag, weapon.config?.magSize);
-    const ammoTier = computeAmmoStatusTier(weapon.mag, weapon.reserve, weapon.isReloading);
-    const ammoWarn = computeAmmoWarningState(weapon.mag, weapon.config?.magSize || 30, weapon.reserve);
-    const isEmptyMag = ammoAlert === 'empty';
-    const isLowMag = ammoAlert === 'low';
-    if (this.el.ammoCard) {
-      this.el.ammoCard.classList.toggle('tier-low', ammoTier.tier === 'low');
-      this.el.ammoCard.classList.toggle('tier-critical', ammoTier.tier === 'critical');
-      this.el.ammoCard.classList.toggle('tier-reloading', ammoTier.tier === 'reloading');
-      this.el.ammoCard.classList.toggle('ammo-nominal', ammoWarn.tier === 'nominal');
-      this.el.ammoCard.classList.toggle('ammo-low', ammoWarn.tier === 'low');
-      this.el.ammoCard.classList.toggle('ammo-empty', ammoWarn.tier === 'empty');
-      this.el.ammoCard.classList.toggle('ammo-depleted', ammoWarn.tier === 'depleted');
-      this.el.ammoCard.classList.toggle('is-pulsing', (ammoTier.pulse || ammoWarn.pulse) && !isFrozen);
-      this.el.ammoCard.dataset.ammoTier = ammoWarn.tier;
-      this.el.ammoCard.style.setProperty('--ammo-accent', ammoWarn.accentHex);
-    }
-    this.el.mag.textContent = String(weapon.mag);
-    this.el.mag.classList.toggle('low', isLowMag);
-    this.el.mag.classList.toggle('low-ammo', isLowMag);
-    this.el.mag.classList.toggle('empty', isEmptyMag);
-    this.el.mag.classList.toggle('empty-ammo', isEmptyMag);
-    this.el.reserve.textContent = String(weapon.reserve);
-    this.el.reserve.classList.toggle('low-reserve', weapon.reserve <= 30 && weapon.reserve > 0);
-    this.el.reserve.classList.toggle('empty-reserve', weapon.reserve <= 0);
-
-    if (weapon.isReloading) {
-      const pct = Math.round(weapon.getReloadProgress() * 100);
-      this.el.ammoBar.style.width = `${pct}%`;
-      this.el.ammoBar.className = 'ammo-thin-fill reloading';
-      this.el.ammoStatus.textContent = weapon.lastReloadWasEmpty
-        ? t('hud.reloadEmptyProgress', { pct })
-        : t('hud.reloadTacProgress', { pct });
-      if (this.el.reloadHairline && this.el.reloadHairlineFill) {
-        this.el.reloadHairline.classList.toggle('active', !isFrozen);
-        this.el.reloadHairlineFill.style.width = `${pct}%`;
+    if (isKnife) {
+      this._syncFireMode('melee', false, 1);
+      if (this.el.ammoCard) {
+        this.el.ammoCard.classList.remove('tier-low', 'tier-critical', 'tier-reloading', 'ammo-low', 'ammo-empty', 'ammo-depleted', 'is-pulsing');
+        this.el.ammoCard.classList.add('ammo-nominal');
+        this.el.ammoCard.dataset.ammoTier = 'nominal';
+        this.el.ammoCard.style.setProperty('--ammo-accent', '#EAB547');
       }
-    } else {
-      const magPct = (weapon.mag / Math.max(1, weapon.config.magSize)) * 100;
-      this.el.ammoBar.style.width = `${magPct}%`;
-      this.el.ammoBar.className = isEmptyMag
-        ? 'ammo-thin-fill empty'
-        : isLowMag
-          ? 'ammo-thin-fill low'
-          : 'ammo-thin-fill';
+      this.el.mag.textContent = 'M-09';
+      this.el.mag.classList.remove('low', 'low-ammo', 'empty', 'empty-ammo');
+      this.el.reserve.textContent = '∞';
+      this.el.reserve.classList.remove('low-reserve', 'empty-reserve');
+      this.el.ammoBar.style.width = '100%';
+      this.el.ammoBar.className = 'ammo-thin-fill';
       if (this.el.reloadHairline && this.el.reloadHairlineFill) {
         this.el.reloadHairline.classList.remove('active');
         this.el.reloadHairlineFill.style.width = '0%';
       }
-      if (isEmptyMag) {
-        this.el.ammoStatus.textContent = weapon.reserve > 0 ? t('hud.ammoEmptyShort') : t('hud.reloadDepleted');
-      } else if (isLowMag) {
-        this.el.ammoStatus.textContent = weapon.reserve <= 0 ? t('hud.ammoCritical') : t('hud.ammoLow');
-      } else if (weapon.reserve <= 30 && weapon.reserve > 0) {
-        this.el.ammoStatus.textContent = t('hud.reserveLow');
+      this.el.ammoStatus.textContent = t('hud.knifeHint');
+      if (this.el.reloadPrompt) {
+        this.el.reloadPrompt.className = 'hud-reload-prompt hidden';
+        this.el.reloadPrompt.dataset.severity = 'none';
+        this.el.reloadPrompt.textContent = '';
+      }
+    } else {
+      this._syncFireMode(weapon.fireMode, Boolean(weapon.isReloading), weapon.mag);
+      const ammoAlert = getAmmoAlertLevel(weapon.mag, weapon.config?.magSize);
+      const ammoTier = computeAmmoStatusTier(weapon.mag, weapon.reserve, weapon.isReloading);
+      const ammoWarn = computeAmmoWarningState(weapon.mag, weapon.config?.magSize || 30, weapon.reserve);
+      const isEmptyMag = ammoAlert === 'empty';
+      const isLowMag = ammoAlert === 'low';
+      if (this.el.ammoCard) {
+        this.el.ammoCard.classList.toggle('tier-low', ammoTier.tier === 'low');
+        this.el.ammoCard.classList.toggle('tier-critical', ammoTier.tier === 'critical');
+        this.el.ammoCard.classList.toggle('tier-reloading', ammoTier.tier === 'reloading');
+        this.el.ammoCard.classList.toggle('ammo-nominal', ammoWarn.tier === 'nominal');
+        this.el.ammoCard.classList.toggle('ammo-low', ammoWarn.tier === 'low');
+        this.el.ammoCard.classList.toggle('ammo-empty', ammoWarn.tier === 'empty');
+        this.el.ammoCard.classList.toggle('ammo-depleted', ammoWarn.tier === 'depleted');
+        this.el.ammoCard.classList.toggle('is-pulsing', (ammoTier.pulse || ammoWarn.pulse) && !isFrozen);
+        this.el.ammoCard.dataset.ammoTier = ammoWarn.tier;
+        this.el.ammoCard.style.setProperty('--ammo-accent', ammoWarn.accentHex);
+      }
+      this.el.mag.textContent = String(weapon.mag);
+      this.el.mag.classList.toggle('low', isLowMag);
+      this.el.mag.classList.toggle('low-ammo', isLowMag);
+      this.el.mag.classList.toggle('empty', isEmptyMag);
+      this.el.mag.classList.toggle('empty-ammo', isEmptyMag);
+      this.el.reserve.textContent = String(weapon.reserve);
+      this.el.reserve.classList.toggle('low-reserve', weapon.reserve <= 30 && weapon.reserve > 0);
+      this.el.reserve.classList.toggle('empty-reserve', weapon.reserve <= 0);
+
+      if (weapon.isReloading) {
+        const pct = Math.round(weapon.getReloadProgress() * 100);
+        this.el.ammoBar.style.width = `${pct}%`;
+        this.el.ammoBar.className = 'ammo-thin-fill reloading';
+        this.el.ammoStatus.textContent = weapon.lastReloadWasEmpty
+          ? t('hud.reloadEmptyProgress', { pct })
+          : t('hud.reloadTacProgress', { pct });
+        if (this.el.reloadHairline && this.el.reloadHairlineFill) {
+          this.el.reloadHairline.classList.toggle('active', !isFrozen);
+          this.el.reloadHairlineFill.style.width = `${pct}%`;
+        }
       } else {
-        this.el.ammoStatus.textContent = '';
+        const magPct = (weapon.mag / Math.max(1, weapon.config.magSize)) * 100;
+        this.el.ammoBar.style.width = `${magPct}%`;
+        this.el.ammoBar.className = isEmptyMag
+          ? 'ammo-thin-fill empty'
+          : isLowMag
+            ? 'ammo-thin-fill low'
+            : 'ammo-thin-fill';
+        if (this.el.reloadHairline && this.el.reloadHairlineFill) {
+          this.el.reloadHairline.classList.remove('active');
+          this.el.reloadHairlineFill.style.width = '0%';
+        }
+        if (isEmptyMag) {
+          this.el.ammoStatus.textContent = weapon.reserve > 0 ? t('hud.ammoEmptyShort') : t('hud.reloadDepleted');
+        } else if (isLowMag) {
+          this.el.ammoStatus.textContent = weapon.reserve <= 0 ? t('hud.ammoCritical') : t('hud.ammoLow');
+        } else if (weapon.reserve <= 30 && weapon.reserve > 0) {
+          this.el.ammoStatus.textContent = t('hud.reserveLow');
+        } else {
+          this.el.ammoStatus.textContent = '';
+        }
+      }
+      const rpe = this.el.reloadPrompt;
+      if (rpe) {
+        const rp = computeReloadPromptState(weapon.mag, weapon.config?.magSize || 30, weapon.reserve, Boolean(weapon.isReloading));
+        rpe.className = rp.visible ? `hud-reload-prompt sev-${rp.severity}` : 'hud-reload-prompt hidden';
+        rpe.dataset.severity = rp.severity; rpe.textContent = rp.text;
       }
     }
-    const rpe = this.el.reloadPrompt;
-    if (rpe) {
-      const rp = computeReloadPromptState(weapon.mag, weapon.config?.magSize || 30, weapon.reserve, Boolean(weapon.isReloading));
-      rpe.className = rp.visible ? `hud-reload-prompt sev-${rp.severity}` : 'hud-reload-prompt hidden';
-      rpe.dataset.severity = rp.severity; rpe.textContent = rp.text;
-    }
 
-    // Dynamic crosshair reacting smoothly to crouch (tighter), walk/sprint/jump (wider), recoil & ADS fade!
+    // Dynamic crosshair reacting smoothly to crouch (tighter), walk/sprint/jump (wider), recoil & ADS fade (compact melee reticle for knife!)
     const moveSpeed = Math.hypot(player.velocity?.x || 0, player.velocity?.z || 0);
     const moveExpand = Math.min(12, moveSpeed * 1.45) + (player.grounded ? 0 : 7);
     const crouchScale = player.crouched ? 0.72 : 1.0;
-    const spreadPx = Math.round((5 + weapon.getCurrentSpread() * 420 + moveExpand) * crouchScale);
+    const spreadPx = isKnife ? 3 : Math.round((5 + weapon.getCurrentSpread() * 420 + moveExpand) * crouchScale);
+    this.el.crosshair.classList.toggle('is-knife', isKnife);
     this.el.chTop.style.top = `${-spreadPx - 7}px`;
     this.el.chBottom.style.top = `${spreadPx}px`;
     this.el.chLeft.style.left = `${-spreadPx - 7}px`;

@@ -27,7 +27,7 @@ import {
   isUnderMetalCanopy,
 } from '../level/livingWorld.js';
 import { PlayerController, detectFootstepSurface } from '../player/playerController.js';
-import { WeaponSystem } from '../weapon/weaponSystem.js';
+import { WeaponSystem, computeKnifeDamage } from '../weapon/weaponSystem.js';
 import { MissionSystem, MISSION_OUTCOME } from '../mission/missionSystem.js';
 import { EnemyAgent } from '../enemy/enemyLogic.js';
 import { EnemyView } from '../enemy/enemyView.js';
@@ -440,21 +440,27 @@ export class GameEngine {
 
     const inputState = this.input.consumeFrameState();
 
-    // 1. Weapon update (may cancel sprint on fire, handles KeyT flashlight & KeyV weapon inspection)
+    // 1. Weapon update (may cancel sprint on fire, handles Q/1/2 weapon switch, knife melee, KeyT flashlight & KeyV weapon inspection)
     const forceAdsLock = Boolean(this._benchConfig?.forceAds);
     const weaponRes = this.weapon.update(dt, {
       fireHeld: inputState.fireHeld,
       firePressed: inputState.firePressed,
+      secondaryPressed: inputState.secondaryPressed,
       aimHeld: inputState.aimHeld || forceAdsLock,
       reloadPressed: inputState.reloadPressed,
       flashlightToggled: inputState.flashlightToggled,
       inspectPressed: inputState.inspectPressed,
+      weaponSwitchPressed: inputState.weaponSwitchPressed,
+      selectWeapon: inputState.selectWeapon,
       isSprinting: this.player.sprinting,
     });
     if (forceAdsLock) {
       this.weapon.adsBlend = 1.0;
     }
 
+    if (weaponRes.weaponSwitchStarted) {
+      this.audio.playWeaponSwitch?.(weaponRes.weaponSwappedTo);
+    }
     if (weaponRes.flashlightToggled) {
       this.audio.playFlashlightToggle?.(weaponRes.flashlightOn);
       this.renderer.setFlashlightState?.(weaponRes.flashlightOn, isPositionIndoors(this.player.position));
@@ -472,8 +478,14 @@ export class GameEngine {
     if (weaponRes.reloadCompleted) this.audio.playReloadComplete();
     if (weaponRes.emptyClicked) this.audio.playEmptyClick();
 
-    // 2. Player movement & capsule collision
-    const playerEvents = this.player.update(dt, inputState, this.collisionWorld, this.settings);
+    // 2. Player movement & capsule collision (tactical knife grants +14% mobility boost)
+    const moveSpeedMult = this.weapon.isKnifeEquipped() ? GAME_CONFIG.knife.speedMultiplier : 1.0;
+    const playerEvents = this.player.update(
+      dt,
+      { ...inputState, speedMultiplier: moveSpeedMult },
+      this.collisionWorld,
+      this.settings
+    );
     if (playerEvents.standBlocked) {
       this.hud.showToast(t('toast.lowCeiling'), 1.4);
     }
@@ -483,13 +495,16 @@ export class GameEngine {
       this.levelHandles.livingWorld?.onPlayerFootstep(this.player.position, this.player.yaw);
     }
 
-    // 3. Player firing hitscan + muzzle wall-occlusion check
+    // 3. Player firing hitscan + muzzle wall-occlusion check OR tactical knife melee strike
     if (this._shotBurstTimer > 0) {
       this._shotBurstTimer = Math.max(0, this._shotBurstTimer - dt);
       if (this._shotBurstTimer <= 0) this._shotBurstCount = 0;
     }
     if (weaponRes.fired) {
       this._handlePlayerShot(weaponRes);
+    }
+    if (weaponRes.meleeAttack) {
+      this._handleMeleeAttack(weaponRes.meleeAttack);
     }
 
     // 4. Interaction checks (breakers hold E, recorder tap E, winch tap E, locked door prompt)
@@ -785,6 +800,86 @@ export class GameEngine {
       handleWorldBulletHit(wallHit);
     } else {
       this.renderer.spawnTracer(muzzleWorld, targetPoint, false, this.player.position.y);
+    }
+  }
+
+  _handleMeleeAttack(melee) {
+    const isHeavy = melee.type === 'heavy';
+    this.audio.playKnifeSwing?.(isHeavy);
+
+    const eye = this.player.getEyePosition();
+    const reach = melee.reach || GAME_CONFIG.knife.reach;
+    // Sweep 3 tight rays (center, slight left, slight right) for responsive CQB slash registration
+    const rayOffsets = [0, -0.09, 0.09];
+    const centerDir = this.player.getLookDirection(0, 0);
+
+    let bestEnemyHit = null;
+    let bestEnemyEntry = null;
+    let centerWallHit = this.collisionWorld.raycast(eye, centerDir, reach, 'bullets');
+    const maxEnemyDist = centerWallHit ? centerWallHit.distance : reach;
+
+    for (const yawOff of rayOffsets) {
+      const dir = yawOff === 0 ? centerDir : this.player.getLookDirection(0, yawOff);
+      const wallForRay = yawOff === 0 ? centerWallHit : this.collisionWorld.raycast(eye, dir, reach, 'bullets');
+      const limitDist = wallForRay ? wallForRay.distance : reach;
+      for (const entry of this.enemies) {
+        const hit = entry.agent.raycastHit(eye, dir, limitDist);
+        if (hit && (!bestEnemyHit || hit.distance < bestEnemyHit.distance)) {
+          bestEnemyHit = hit;
+          bestEnemyEntry = entry;
+        }
+      }
+      if (bestEnemyHit && yawOff === 0) break;
+    }
+
+    if (bestEnemyHit && bestEnemyHit.distance <= maxEnemyDist + 0.05) {
+      // Stealth backstab check: player look direction aligned with enemy facing direction
+      const eFwdX = Math.sin(bestEnemyHit.enemy.yaw);
+      const eFwdZ = Math.cos(bestEnemyHit.enemy.yaw);
+      const lookLen = Math.hypot(centerDir.x, centerDir.z) || 1;
+      const backDot = (centerDir.x / lookLen) * eFwdX + (centerDir.z / lookLen) * eFwdZ;
+      const isBackstab = backDot > 0.35;
+      const dmg = computeKnifeDamage(melee.type, isBackstab, GAME_CONFIG.knife);
+      const dmgRes = bestEnemyHit.enemy.takeDamage(dmg, this.player.position, centerDir, bestEnemyHit.part);
+      if (dmgRes.killed) this.weapon.recordMeleeKill();
+      const critical = isBackstab || isHeavy;
+      this.hud.triggerHitmarker(critical, Boolean(dmgRes.killed));
+      this.audio.playKnifeHit?.('enemy', isBackstab);
+      bestEnemyEntry?.view.addWound?.(bestEnemyHit.point, bestEnemyHit.normal, bestEnemyHit.part, centerDir);
+      this.renderer.spawnImpact(
+        bestEnemyHit.point,
+        bestEnemyHit.normal,
+        true,
+        critical ? 'enemy_head' : 'enemy',
+        bestEnemyHit.enemy.position.y + 0.03
+      );
+      if (dmgRes.killed) {
+        this.hud.showToast(isBackstab ? t('toast.killBackstab') : t('toast.killKnife'), 1.5);
+      }
+      return;
+    }
+
+    if (centerWallHit) {
+      let fxSurface = centerWallHit.surface;
+      if (centerWallHit.collider?.meta?.destructible) {
+        const res = damageDestructibleProp(this.levelHandles, centerWallHit.collider.meta, centerWallHit.point, this.visualTime);
+        if (centerWallHit.collider.meta.destructible === 'window') {
+          if (res.cracked) {
+            fxSurface = 'glass_crack';
+            this.audio.playGlassShatter?.('crack');
+          } else if (res.shattered) {
+            this.collisionWorld.setColliderActive(centerWallHit.collider.id, false);
+            fxSurface = 'glass_shatter';
+            this.audio.playGlassShatter?.('shatter');
+          }
+        } else if (centerWallHit.collider.meta.destructible === 'mug' && res.shattered) {
+          this.collisionWorld.setColliderActive(centerWallHit.collider.id, false);
+          fxSurface = 'ceramic';
+          this.audio.playCeramicShatter?.();
+        }
+      }
+      this.renderer.spawnImpact(centerWallHit.point, centerWallHit.normal, false, fxSurface, this.player.position.y + 0.03);
+      this.audio.playKnifeHit?.(fxSurface, false);
     }
   }
 
@@ -1125,6 +1220,7 @@ export class GameEngine {
         grounded: this.player.grounded,
       },
       weapon: {
+        activeWeapon: this.weapon.activeWeapon,
         mag: this.weapon.mag,
         reserve: this.weapon.reserve,
         isReloading: this.weapon.isReloading,
