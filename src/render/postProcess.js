@@ -489,15 +489,28 @@ export class CinemaPostProcess {
     });
   }
 
-  setQuality(quality) {
-    const isLow = quality === 'low';
-    this.enableSSAO = !isLow;
-    this.enableBloom = true;
-    this.enableFXAA = !isLow;
-    this.worldAtmosMat.uniforms.uAOStrength.value = isLow ? 0.0 : 0.92;
-    this.worldAtmosMat.uniforms.uFogStrength.value = isLow ? 0.75 : 1.0;
+  setQuality(quality, profile = null) {
+    const isPerf = quality === 'perf';
+    const isLow = quality === 'low' || isPerf;
+    this.enableSSAO = profile ? Boolean(profile.ssao) : !isLow;
+    this.enableBloom = profile ? Boolean(profile.bloom) : true;
+    this.enableFXAA = profile ? Boolean(profile.fxaa) : !isLow;
+    this._bloomScale = profile?.bloomScale ?? (isLow ? 0.25 : 0.5);
+    this.worldAtmosMat.uniforms.uAOStrength.value = this.enableSSAO ? 0.92 : 0.0;
+    this.worldAtmosMat.uniforms.uFogStrength.value = profile?.fogStrength ?? (isPerf ? 0.65 : isLow ? 0.75 : 1.0);
     this.toneMapMat.uniforms.uBloomStrength.value = isLow ? 0.22 : 0.40;
-    this.fxaaOutputMat.uniforms.uEnableFXAA.value = isLow ? 0.0 : 1.0;
+    this.fxaaOutputMat.uniforms.uEnableFXAA.value = this.enableFXAA ? 1.0 : 0.0;
+    this._resizeBloomTargets();
+  }
+
+  _resizeBloomTargets() {
+    const scale = this._bloomScale || 0.5;
+    const bw = Math.max(2, Math.floor(this.width * scale));
+    const bh = Math.max(2, Math.floor(this.height * scale));
+    if (this.bloomRT1.width !== bw || this.bloomRT1.height !== bh) {
+      this.bloomRT1.setSize(bw, bh);
+      this.bloomRT2.setSize(bw, bh);
+    }
   }
 
   setSize(width, height) {
@@ -514,8 +527,7 @@ export class CinemaPostProcess {
     this.ldrRT.setSize(w, h);
     this.ssaoRT.setSize(hw, hh);
     this.ssaoBlurRT.setSize(hw, hh);
-    this.bloomRT1.setSize(hw, hh);
-    this.bloomRT2.setSize(hw, hh);
+    this._resizeBloomTargets();
 
     this.ssaoMat.uniforms.uResolution.value.set(hw, hh);
     this.ssaoBlurMat.uniforms.uTexel.value.set(1.0 / hw, 1.0 / hh);
@@ -625,18 +637,26 @@ export class CinemaPostProcess {
       totalCalls += 1;
     }
 
-    // 6. Auto-Exposure + ACES Filmic ToneMap -> sRGB LDR RT (with luma in alpha for FXAA)
-    this._fsQuad.material = this.toneMapMat;
-    r.setRenderTarget(this.ldrRT);
-    r.render(this._fsScene, this._fsCamera);
-    totalCalls += 1;
+    // 6 & 7. When FXAA is disabled (Low/Perf mode), output ToneMap directly to screen, bypassing extra full-screen RT pass!
+    if (!this.enableFXAA) {
+      this._fsQuad.material = this.toneMapMat;
+      r.setRenderTarget(null);
+      r.render(this._fsScene, this._fsCamera);
+      totalCalls += 1;
+    } else {
+      // 6. Auto-Exposure + ACES Filmic ToneMap -> sRGB LDR RT (with luma in alpha for FXAA)
+      this._fsQuad.material = this.toneMapMat;
+      r.setRenderTarget(this.ldrRT);
+      r.render(this._fsScene, this._fsCamera);
+      totalCalls += 1;
 
-    // 7. Final Output Pass: FXAA 3.11 + Optical Lens Vignette + Delicate Film Grain -> Screen
-    this.fxaaOutputMat.uniforms.uTime.value = timeSeconds;
-    this._fsQuad.material = this.fxaaOutputMat;
-    r.setRenderTarget(null);
-    r.render(this._fsScene, this._fsCamera);
-    totalCalls += 1;
+      // 7. Final Output Pass: FXAA 3.11 + Optical Lens Vignette + Delicate Film Grain -> Screen
+      this.fxaaOutputMat.uniforms.uTime.value = timeSeconds;
+      this._fsQuad.material = this.fxaaOutputMat;
+      r.setRenderTarget(null);
+      r.render(this._fsScene, this._fsCamera);
+      totalCalls += 1;
+    }
 
     r.toneMapping = prevTone;
     return { drawCalls: totalCalls, triangles: totalTris };

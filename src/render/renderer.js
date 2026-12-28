@@ -21,6 +21,12 @@ import { getWindGust } from '../level/livingWorld.js';
 import { WeaponViewmodel } from './weaponViewmodel.js';
 import { PlanarReflectionPass } from './planarReflection.js';
 import { CinemaPostProcess } from './postProcess.js';
+import {
+  getQualityProfile,
+  PlanarReflectionScheduler,
+  ShadowRefreshScheduler,
+  AdaptiveResController,
+} from './perfOptimizer.js';
 
 export class WebGL2UnavailableError extends Error {
   constructor(message) {
@@ -51,8 +57,11 @@ export class GameRenderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
     this.renderer.autoClear = false;
-    this.renderer.shadowMap.enabled = this.settings.quality !== 'low';
+    this.renderer.shadowMap.enabled = this.settings.quality !== 'low' && this.settings.quality !== 'perf';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Throttled shadow updates cut static directional shadow GPU draw calls by 66%+!
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -84,9 +93,21 @@ export class GameRenderer {
     this.splashSystem = createRainSplashSystem(240);
     this.scene.add(this.splashSystem.mesh);
 
-    // Dynamic resolution state
-    this.resScale = 1.0;
+    // Dynamic resolution & zero-GC frame scratch pools
+    this.qualityProfile = getQualityProfile(this.settings.quality);
+    this.resController = new AdaptiveResController({
+      minScale: this.qualityProfile.minResScale,
+      maxScale: this.qualityProfile.maxResScale,
+    });
+    this.reflectionScheduler = new PlanarReflectionScheduler();
+    this.shadowScheduler = new ShadowRefreshScheduler();
+    this.resScale = this.qualityProfile.maxResScale;
     this._resAdjustTimer = 0;
+    this._tmpSplashFocus = new THREE.Vector3();
+    this._tmpProjVec = new THREE.Vector3();
+    this._tmpDrawBufSize = new THREE.Vector2();
+    this._tmpCamForward = new THREE.Vector3();
+    this._reflectionHiddenBuf = [];
 
     // Dedicated depth-cleared viewmodel overlay scene (guarantees zero weapon-wall clipping!)
     this.viewmodelScene = new THREE.Scene();
@@ -228,41 +249,32 @@ export class GameRenderer {
 
   applySettings(settings) {
     this.settings = { ...this.settings, ...settings };
-    const isLow = this.settings.quality === 'low';
-    this.renderer.shadowMap.enabled = !isLow;
-    this.renderer.shadowMap.needsUpdate = true;
-    this.rainSystem.setQuality(this.settings.quality);
-    this.splashSystem.setQuality(this.settings.quality);
+    const profile = getQualityProfile(this.settings.quality);
+    this.qualityProfile = profile;
+    const isLow = profile.id === 'low' || profile.id === 'perf';
+    this.renderer.shadowMap.enabled = profile.shadows;
+    this.shadowScheduler.markDirty();
+    this.renderer.shadowMap.needsUpdate = profile.shadows;
+    this.rainSystem.setQuality(isLow ? 'low' : 'medium');
+    this.splashSystem.setQuality(isLow ? 'low' : 'medium');
 
-    if (isLow) {
-      this.resScale = Math.min(this.resScale, 0.82);
-      this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * 0.65;
-    } else {
-      this.resScale = 1.0;
-      this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * 0.36;
+    this.resController.configure({ minScale: profile.minResScale, maxScale: profile.maxResScale });
+    this.resScale = this.resController.scale;
+    this.scene.fog.density = GAME_CONFIG.graphics.fogDensity * (isLow ? 0.65 : 0.36);
+
+    if (this.planarReflection) {
+      this.planarReflection.setEnabled(profile.planarReflections);
+      this.planarReflection.maxFar = profile.reflectionFar;
+      this.reflectionScheduler.reset();
     }
-    this.planarReflection?.setEnabled(!isLow);
-    this.postProcess?.setQuality(this.settings.quality);
+    this.postProcess?.setQuality(profile.id, profile);
     this._updatePixelRatio();
   }
 
-  updateDynamicResolution(dt, currentFps) {
-    if (!this.settings.dynamicResolution) return;
-    this._resAdjustTimer += dt;
-    if (this._resAdjustTimer < 1.2) return;
-    this._resAdjustTimer = 0;
-
-    const maxScale = this.settings.quality === 'low' ? 0.85 : GAME_CONFIG.graphics.dynamicResolutionMax;
-    const minScale = GAME_CONFIG.graphics.dynamicResolutionMin;
-
-    let nextScale = this.resScale;
-    if (currentFps < GAME_CONFIG.graphics.targetFpsLow) {
-      nextScale = Math.max(minScale, this.resScale - 0.08);
-    } else if (currentFps > GAME_CONFIG.graphics.targetFpsHigh) {
-      nextScale = Math.min(maxScale, this.resScale + 0.05);
-    }
-    if (Math.abs(nextScale - this.resScale) > 0.01) {
-      this.resScale = nextScale;
+  updateDynamicResolution(dt) {
+    const step = this.resController.update(dt, Boolean(this.settings.dynamicResolution));
+    if (step.changed) {
+      this.resScale = step.scale;
       this._updatePixelRatio();
     }
   }
@@ -271,10 +283,9 @@ export class GameRenderer {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const dpr = window.devicePixelRatio || 1;
-    // Cap effective render buffer at native 1920x1080 max so macOS Retina never wastes 2.25x fill-rate (2880x1620)!
-    const maxCapDpr = w >= 1600 ? 1.0 : Math.min(dpr, 1.25);
-    const baseDpr = this.settings.quality === 'low' ? Math.min(1.0, maxCapDpr) : maxCapDpr;
-    const appliedDpr = Math.max(0.6, baseDpr * this.resScale);
+    const profileCap = this.qualityProfile?.dprCap ?? 1.25;
+    const maxCapDpr = w >= 1600 ? Math.min(profileCap, 1.15) : Math.min(dpr, profileCap);
+    const appliedDpr = Math.max(0.55, maxCapDpr * this.resScale);
     this.renderer.setPixelRatio(appliedDpr);
     const bufW = Math.max(2, Math.round(w * appliedDpr));
     const bufH = Math.max(2, Math.round(h * appliedDpr));
@@ -1075,9 +1086,12 @@ export class GameRenderer {
     const wind = getWindGust(timeSeconds);
     this.skyDome.update(timeSeconds, this.camera.position, lightning);
     this.rainSystem.update(timeSeconds, this.camera.position, wind, lightning);
-    const focus = groundPos
-      ? new THREE.Vector3(groundPos.x, groundPos.y, groundPos.z)
-      : new THREE.Vector3(this.camera.position.x, 0.0, this.camera.position.z - 8.0);
+    const focus = this._tmpSplashFocus;
+    if (groundPos) {
+      focus.set(groundPos.x, groundPos.y, groundPos.z);
+    } else {
+      focus.set(this.camera.position.x, 0.0, this.camera.position.z - 8.0);
+    }
     this.splashSystem.update(timeSeconds, focus);
   }
 
@@ -1271,7 +1285,7 @@ export class GameRenderer {
   }
 
   projectToScreen(worldPos) {
-    const v = new THREE.Vector3(worldPos.x, worldPos.y, worldPos.z);
+    const v = this._tmpProjVec.set(worldPos.x, worldPos.y, worldPos.z);
     v.project(this.camera);
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
@@ -1306,17 +1320,37 @@ export class GameRenderer {
     let totalCalls = 0;
     let totalTris = 0;
 
-    // 1. Local Real-Time Planar Reflection Pass (excludes wet floors, water, rain streaks & splashes to avoid GL feedback loops)
+    // 0. Throttled Directional Shadow Map Update (cuts shadow GPU pass by 66%+ on Medium, 50% on High!)
+    if (this.shadowScheduler.shouldUpdate(this.qualityProfile?.shadows, this.qualityProfile?.shadowRefreshEvery)) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // 1. Adaptive Local Real-Time Planar Reflection Pass (auto-skips indoors & throttles on Medium with zero-GC buffers!)
     if (this.planarReflection && this.planarReflection.enabled) {
       const planeY = this.planarReflection.chooseReflectionPlaneY(phase, playerPos);
-      const hidden = [
-        ...(ctx.reflectionHideList || []),
-        this.fxReflectionHideGroup,
-        this.flashlightBeamMesh,
-        this.rainSystem.mesh,
-        this.splashSystem.mesh,
-      ];
-      totalCalls += this.planarReflection.render(this.renderer, this.scene, this.camera, planeY, hidden);
+      this.camera.getWorldDirection(this._tmpCamForward);
+      const shouldRefl = this.reflectionScheduler.shouldRender({
+        enabled: this.planarReflection.enabled,
+        interval: this.qualityProfile?.reflectionEvery ?? 2,
+        isIndoors: Boolean(ctx.isIndoors && phase === 'playing'),
+        planeY,
+        camPos: this.camera.position,
+        camForward: this._tmpCamForward,
+        force: Boolean(ctx.forceReflection),
+      });
+      if (shouldRefl) {
+        const hidden = this._reflectionHiddenBuf;
+        hidden.length = 0;
+        const srcList = ctx.reflectionHideList || [];
+        for (let i = 0; i < srcList.length; i += 1) hidden.push(srcList[i]);
+        hidden.push(
+          this.fxReflectionHideGroup,
+          this.flashlightBeamMesh,
+          this.rainSystem.mesh,
+          this.splashSystem.mesh
+        );
+        totalCalls += this.planarReflection.render(this.renderer, this.scene, this.camera, planeY, hidden);
+      }
     }
 
     // 2. Cinema Post-Processing Pipeline (World HDR -> SSAO + Contact Shadows -> Volumetric Height Fog -> Viewmodel HDR -> Bloom -> ACES -> FXAA + Vignette + Grain)
@@ -1338,16 +1372,18 @@ export class GameRenderer {
 
   getRenderStats() {
     const info = this.renderer.info;
-    const size = new THREE.Vector2();
-    this.renderer.getDrawingBufferSize(size);
+    this.renderer.getDrawingBufferSize(this._tmpDrawBufSize);
     return {
       drawCalls: this._lastDrawCalls ?? info.render.calls,
       triangles: this._lastTriangles ?? info.render.triangles,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
-      bufferW: Math.round(size.x),
-      bufferH: Math.round(size.y),
+      bufferW: Math.round(this._tmpDrawBufSize.x),
+      bufferH: Math.round(this._tmpDrawBufSize.y),
       resScale: this.resScale,
+      emaFrameMs: Number((this.resController?.emaFrameMs ?? 16.6).toFixed(1)),
+      reflSkipped: this.reflectionScheduler?.skippedFrames ?? 0,
+      reflRendered: this.reflectionScheduler?.renderedFrames ?? 0,
     };
   }
 

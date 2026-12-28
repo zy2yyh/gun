@@ -32,11 +32,14 @@ export class PlanarReflectionPass {
 
     this.reflectCamera = new THREE.PerspectiveCamera();
     this.clipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this._clipNormal = new THREE.Vector3(0, 1, 0);
+    this.maxFar = 74;
 
     this._lookTarget = new THREE.Vector3();
     this._forward = new THREE.Vector3();
     this._up = new THREE.Vector3();
     this._reflMatrix = new THREE.Matrix4();
+    this._visBackup = [];
 
     // Shared uniforms consumed by wet concrete puddle shaders & spillway water shaders!
     this.sharedUniforms = {
@@ -84,7 +87,7 @@ export class PlanarReflectionPass {
     this.reflectCamera.fov = mainCamera.fov;
     this.reflectCamera.aspect = mainCamera.aspect;
     this.reflectCamera.near = mainCamera.near;
-    this.reflectCamera.far = Math.min(96, mainCamera.far);
+    this.reflectCamera.far = Math.min(this.maxFar || 74, mainCamera.far);
     this.reflectCamera.updateProjectionMatrix();
 
     this.reflectCamera.position.set(
@@ -110,8 +113,8 @@ export class PlanarReflectionPass {
       .multiply(this.reflectCamera.projectionMatrix)
       .multiply(this.reflectCamera.matrixWorldInverse);
 
-    // Clip everything strictly below reflection plane (with slight 3cm margin to prevent seams)
-    this.clipPlane.set(new THREE.Vector3(0, 1, 0), -(planeY - 0.03));
+    // Clip everything strictly below reflection plane (zero per-frame Vector3 allocation!)
+    this.clipPlane.set(this._clipNormal, -(planeY - 0.03));
 
     const prevTarget = renderer.getRenderTarget();
     const prevShadows = renderer.shadowMap.enabled;
@@ -119,8 +122,10 @@ export class PlanarReflectionPass {
     const prevLocalClip = renderer.localClippingEnabled;
     const prevTone = renderer.toneMapping;
 
-    const visBackup = [];
-    for (const obj of hiddenDuringPass) {
+    const visBackup = this._visBackup;
+    visBackup.length = 0;
+    for (let i = 0; i < hiddenDuringPass.length; i += 1) {
+      const obj = hiddenDuringPass[i];
       if (!obj || !obj.visible) continue;
       visBackup.push(obj);
       obj.visible = false;

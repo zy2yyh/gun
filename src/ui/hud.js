@@ -183,7 +183,14 @@ export function formatPointerHintState(locked = false, paused = false) {
 }
 
 export function formatSettingsSummary(quality = 'medium', muted = false, showFps = false) {
-  const qualityLabel = quality === 'low' ? t('settings.qualLow') : t('settings.qualMed');
+  const qualityLabel =
+    quality === 'perf'
+      ? t('settings.qualPerf')
+      : quality === 'low'
+        ? t('settings.qualLow')
+        : quality === 'high'
+          ? t('settings.qualHighFull')
+          : t('settings.qualMed');
   const audioLabel = muted ? t('settings.audioMuted') : t('settings.audioOn');
   const fpsLabel = showFps ? t('settings.fpsOn') : t('settings.fpsOff');
   return { text: `${qualityLabel} · ${audioLabel} · ${fpsLabel}`, qualityLabel, audioLabel, fpsLabel };
@@ -642,8 +649,10 @@ export class HudManager {
             <div class="setting-row-card">
               <span id="label-quality">${t('settings.quality')}</span>
               <div class="segmented-control" role="group" aria-label="Quality">
+                <button type="button" id="qual-high" class="seg-btn" data-quality="high">${t('settings.qualHighFull')}</button>
                 <button type="button" id="qual-medium" class="seg-btn active" data-quality="medium">${t('settings.qualMed')}</button>
                 <button type="button" id="qual-low" class="seg-btn" data-quality="low">${t('settings.qualLow')}</button>
+                <button type="button" id="qual-perf" class="seg-btn" data-quality="perf">${t('settings.qualPerf')}</button>
               </div>
             </div>
 
@@ -831,8 +840,10 @@ export class HudManager {
       valVol: this.root.querySelector('#val-vol'),
       setBob: this.root.querySelector('#set-bob'),
       valBob: this.root.querySelector('#val-bob'),
+      qualHigh: this.root.querySelector('#qual-high'),
       qualMedium: this.root.querySelector('#qual-medium'),
       qualLow: this.root.querySelector('#qual-low'),
+      qualPerf: this.root.querySelector('#qual-perf'),
       setDynRes: this.root.querySelector('#set-dynres'),
       setShowFps: this.root.querySelector('#set-showfps'),
       settingsSummary: this.root.querySelector('#settings-summary'),
@@ -924,8 +935,10 @@ export class HudManager {
     this.el.setBob.addEventListener('input', () => emitSettings());
     this.el.setDynRes.addEventListener('change', () => emitSettings());
     this.el.setShowFps.addEventListener('change', () => emitSettings());
+    this.el.qualHigh?.addEventListener('click', () => emitSettings('high'));
     this.el.qualMedium.addEventListener('click', () => emitSettings('medium'));
     this.el.qualLow.addEventListener('click', () => emitSettings('low'));
+    this.el.qualPerf?.addEventListener('click', () => emitSettings('perf'));
   }
 
   _paintRangeTrack(inputEl) {
@@ -950,8 +963,11 @@ export class HudManager {
     this.el.valBob.textContent = formatSettingsSliderReadout('volume', this.settings.cameraBob);
     this._paintRangeTrack(this.el.setBob);
 
-    this.el.qualMedium.classList.toggle('active', this.settings.quality !== 'low');
-    this.el.qualLow.classList.toggle('active', this.settings.quality === 'low');
+    const q = this.settings.quality || 'medium';
+    this.el.qualHigh?.classList.toggle('active', q === 'high');
+    this.el.qualMedium.classList.toggle('active', q === 'medium' || (q !== 'low' && q !== 'high' && q !== 'perf'));
+    this.el.qualLow.classList.toggle('active', q === 'low');
+    this.el.qualPerf?.classList.toggle('active', q === 'perf');
     this.el.setDynRes.checked = Boolean(this.settings.dynamicResolution);
     this.el.setShowFps.checked = Boolean(this.settings.showFps);
     this.el.fps.classList.toggle('hidden', !this.settings.showFps);
@@ -1013,8 +1029,10 @@ export class HudManager {
     setText('#label-vol', 'settings.vol');
     setText('#label-bob', 'settings.bob');
     setText('#label-quality', 'settings.quality');
+    setText('#qual-high', 'settings.qualHighFull');
     setText('#qual-medium', 'settings.qualMed');
     setText('#qual-low', 'settings.qualLow');
+    setText('#qual-perf', 'settings.qualPerf');
     setText('#label-dynres', 'settings.dynRes');
     setText('#label-showfps', 'settings.showFps');
     setText('#btn-settings-reset-label', 'settings.reset');
@@ -1424,11 +1442,16 @@ export class HudManager {
     this.el.pillBText.textContent = missionStatus.doneB ? t('hud.pillBDone') : t('hud.pillB');
     this.el.pillAlarm.classList.toggle('hidden', !mission.alarmActive);
 
-    // Top-right Zone & Optional FPS (hidden by default unless toggled in Settings!)
+    // Top-right Zone & Optional Performance Telemetry (FPS · Frame ms · Draw Calls · Res Scale)
     this.el.zone.textContent = zoneName;
     if (this.settings.showFps) {
       this.el.fps.classList.remove('hidden');
-      this.el.fps.textContent = `${fps} FPS`;
+      const rs = state.renderStats;
+      if (rs) {
+        this.el.fps.textContent = `${fps} FPS · ${rs.emaFrameMs}ms · ${rs.drawCalls} DC · ${Math.round(rs.resScale * 100)}%`;
+      } else {
+        this.el.fps.textContent = `${fps} FPS`;
+      }
     } else {
       this.el.fps.classList.add('hidden');
     }

@@ -32,6 +32,7 @@ import { MissionSystem, MISSION_OUTCOME } from '../mission/missionSystem.js';
 import { EnemyAgent } from '../enemy/enemyLogic.js';
 import { EnemyView } from '../enemy/enemyView.js';
 import { GameRenderer } from '../render/renderer.js';
+import { freezeStaticSceneMatrices } from '../render/perfOptimizer.js';
 import { computeSuppressorRainSteamIntensity } from '../render/weaponViewmodel.js';
 import { AudioSystem } from '../audio/audioSystem.js';
 import { HudManager } from '../ui/hud.js';
@@ -110,6 +111,18 @@ export class GameEngine {
       this.levelData,
       this.renderer.planarReflection.sharedUniforms
     );
+    // Freeze static batched level mesh matrices to eliminate redundant per-frame CPU traversal!
+    this._frozenStaticMeshes = freezeStaticSceneMatrices(this.levelHandles.root, [
+      this.levelHandles.controlDoorMesh,
+      this.levelHandles.recorderGroup,
+      this.levelHandles.cableCarGroup,
+      this.levelHandles.livingWorld?.dynamicGroup,
+      ...(this.levelHandles.pumpGroups || []),
+      ...(this.levelHandles.pulleyWheels || []),
+      ...(this.levelHandles.rotatingBeacons || []),
+      ...(this.levelHandles.strobeMeshes || []),
+      ...(this.levelHandles.reflectionHideList || []),
+    ]);
 
     // 3. Gameplay systems
     this.player = new PlayerController(this.levelData.playerSpawn, GAME_CONFIG.player);
@@ -198,7 +211,7 @@ export class GameEngine {
     const live = params.get('live') === '1';
     const qualityOverride = params.get('quality');
 
-    if (qualityOverride === 'low' || qualityOverride === 'medium') {
+    if (qualityOverride === 'perf' || qualityOverride === 'low' || qualityOverride === 'medium' || qualityOverride === 'high') {
       this.updateSettings({ quality: qualityOverride });
       this.hud.syncSettingsUI(this.settings);
     }
@@ -334,7 +347,7 @@ export class GameEngine {
     };
     this.renderer.applySettings(this.settings);
     if (this.levelHandles?.moonLight) {
-      this.levelHandles.moonLight.castShadow = this.settings.quality !== 'low';
+      this.levelHandles.moonLight.castShadow = this.settings.quality !== 'low' && this.settings.quality !== 'perf';
     }
   }
 
@@ -424,6 +437,7 @@ export class GameEngine {
       entry.view.sync(0);
     }
 
+    this.renderer.shadowScheduler?.markDirty();
     syncLevelVisuals(this.levelHandles, this.mission, this.visualTime, 0);
   }
 
@@ -1080,6 +1094,7 @@ export class GameEngine {
         weapon: this.weapon,
         zoneName: translateZoneName(getZoneNameAt(this.player.position, this.levelData.zones)),
         fps: this.loop.fps,
+        renderStats: this.settings.showFps ? this.renderer.getRenderStats() : null,
         interactHint: this.currentInteractHint,
         objectiveMarkers: this._buildObjectiveMarkers(),
         pointerLocked: this.input.pointerLocked,
@@ -1092,6 +1107,8 @@ export class GameEngine {
     this.renderer.render({
       phase: this.phase,
       playerPos: this.player.position,
+      isIndoors: this.phase === 'playing' && isPositionIndoors(this.player.position),
+      forceReflection: Boolean(this._benchConfig?.freeze),
       reflectionHideList: this.levelHandles.reflectionHideList,
       timeSeconds: this.visualTime,
     });
