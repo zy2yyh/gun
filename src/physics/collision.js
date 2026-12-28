@@ -110,10 +110,12 @@ export class CollisionWorld {
     return true;
   }
 
-  // Resolves capsule movement in substeps for tunneling resistance.
-  moveCapsule(pos, vel, radius, height, dt, stepHeight = 0.32) {
+  // Resolves capsule movement in substeps for tunneling resistance, downhill ramp adhesion & surface normal tracking.
+  moveCapsule(pos, vel, radius, height, dt, stepHeight = 0.32, wasGrounded = false) {
     const result = {
       grounded: false,
+      onRamp: false,
+      groundNormal: { x: 0, y: 1, z: 0 },
       hitCeiling: false,
       hitWall: false,
       groundY: this.bounds.minY,
@@ -234,7 +236,9 @@ export class CollisionWorld {
         }
       }
 
-      // Resolve ramps (hidden stair slopes)
+      // Resolve ramps (hidden stair slopes) with downhill ground adhesion when previously grounded
+      const downhillStick = wasGrounded && vel.y <= 0.15 ? 0.42 : 0.22;
+      let hitRampNormal = null;
       for (let i = 0; i < this.ramps.length; i += 1) {
         const ramp = this.ramps[i];
         if (!ramp.active || !ramp.blocksMovement) continue;
@@ -248,19 +252,33 @@ export class CollisionWorld {
           continue;
         }
         const rampY = this.getRampTopY(ramp, pos.x, pos.z);
-        // Snap onto ramp surface when moving up/down across it
-        if (prevY >= rampY - stepHeight - 0.35 && pos.y <= rampY + 0.22 && vel.y <= 0.5) {
+        // Snap onto ramp surface when moving up OR smoothly descending across it without micro-bouncing
+        if (prevY >= rampY - stepHeight - 0.35 && pos.y <= rampY + downhillStick && vel.y <= 0.5) {
           if (rampY > bestFloor) {
             bestFloor = rampY;
+            result.onRamp = true;
+            // Compute outward unit slope normal
+            if (ramp.axis === 'z') {
+              const span = Math.max(EPS, ramp.maxZ - ramp.minZ);
+              const slope = ((ramp.dir >= 0 ? ramp.yEnd - ramp.yStart : ramp.yStart - ramp.yEnd)) / span;
+              const inv = 1 / Math.hypot(slope, 1);
+              hitRampNormal = { x: 0, y: inv, z: -slope * inv };
+            } else {
+              const span = Math.max(EPS, ramp.maxX - ramp.minX);
+              const slope = ((ramp.dir >= 0 ? ramp.yEnd - ramp.yStart : ramp.yStart - ramp.yEnd)) / span;
+              const inv = 1 / Math.hypot(slope, 1);
+              hitRampNormal = { x: -slope * inv, y: inv, z: 0 };
+            }
           }
         }
       }
 
-      if (bestFloor > -Infinity && pos.y <= bestFloor + 0.02 && vel.y <= 0.5) {
+      if (bestFloor > -Infinity && pos.y <= bestFloor + (result.onRamp ? downhillStick : 0.02) && vel.y <= 0.5) {
         pos.y = bestFloor;
         if (vel.y < 0) vel.y = 0;
         result.grounded = true;
         result.groundY = bestFloor;
+        if (hitRampNormal) result.groundNormal = hitRampNormal;
       }
 
       // Hard world floor safety clamp
@@ -464,6 +482,34 @@ export function rayIntersectAABB(ox, oy, oz, dx, dy, dz, box, maxDist) {
 
   if (tmin < 0 || tmin > maxDist) return null;
   return { distance: tmin, normal: { x: nx, y: ny, z: nz } };
+}
+
+// Pure deterministic grazing-angle ricochet reflection vector (R = D - 2*(D·N)*N) for steel/metal surfaces.
+export function computeRicochetVector(dir, normal, surface = 'concrete', maxCosIncidence = 0.48) {
+  if (!dir || !normal) return null;
+  const hardMetal = surface === 'metal' || surface === 'electric' || surface === 'metal_enclosure';
+  if (!hardMetal) return null;
+
+  const dLen = Math.hypot(dir.x, dir.y, dir.z);
+  const nLen = Math.hypot(normal.x, normal.y, normal.z);
+  if (dLen < 1e-6 || nLen < 1e-6) return null;
+
+  const dx = dir.x / dLen, dy = dir.y / dLen, dz = dir.z / dLen;
+  const nx = normal.x / nLen, ny = normal.y / nLen, nz = normal.z / nLen;
+  const dot = dx * nx + dy * ny + dz * nz; // negative when approaching surface
+  const cosIncidence = -dot;
+  if (cosIncidence <= 0.01 || cosIncidence >= maxCosIncidence) return null;
+
+  const rx = dx - 2 * dot * nx;
+  const ry = dy - 2 * dot * ny;
+  const rz = dz - 2 * dot * nz;
+  const rLen = Math.hypot(rx, ry, rz) || 1;
+  return {
+    x: Number((rx / rLen).toFixed(4)),
+    y: Number((ry / rLen).toFixed(4)),
+    z: Number((rz / rLen).toFixed(4)),
+    cosIncidence: Number(cosIncidence.toFixed(4)),
+  };
 }
 
 function rayIntersectRamp(ox, oy, oz, dx, dy, dz, ramp, maxDist) {

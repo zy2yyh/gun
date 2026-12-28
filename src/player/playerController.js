@@ -35,6 +35,25 @@ export function detectFootstepSurface(pos) {
   return 'wet';
 }
 
+export const PHYSICS_FEEL = {
+  coyoteTime: 0.11,
+  jumpBufferTime: 0.12,
+  slideDuration: 0.38,
+  slideMinSpeed: 5.5,
+  fallSafeSpeed: 11.2, // ~2.85m drop deals 0 dmg; normal 1.08m jump lands at ~6.9 m/s
+  fallDamagePerMps: 5.2,
+  waterSpeedScale: 0.92,
+  waterFrictionScale: 0.88,
+};
+
+// Pure deterministic realistic fall-damage curve (0 for normal jumps & short ledges; scales sharply on high drops).
+export function computeFallDamage(peakFallSpeed = 0) {
+  const spd = Number(peakFallSpeed);
+  if (!Number.isFinite(spd) || spd <= PHYSICS_FEEL.fallSafeSpeed) return 0;
+  const excess = spd - PHYSICS_FEEL.fallSafeSpeed;
+  return Math.min(85, Math.round(excess * PHYSICS_FEEL.fallDamagePerMps + excess * excess * 0.45));
+}
+
 export class PlayerController {
   constructor(spawn, config = GAME_CONFIG.player) {
     this.config = config;
@@ -65,6 +84,11 @@ export class PlayerController {
     this._prevGrounded = true;
     this._airPeakFallSpeed = 0;
     this.standBlockedTimer = 0;
+    this.coyoteTimer = PHYSICS_FEEL.coyoteTime;
+    this.jumpBufferTimer = 0;
+    this.slideTimer = 0;
+    this.onRamp = false;
+    this.groundNormal = { x: 0, y: 1, z: 0 };
 
     // Damage feedback state
     this.damageFlash = 0;
@@ -135,6 +159,8 @@ export class PlayerController {
     const events = {
       jumped: false,
       landedHard: false,
+      fallDamage: 0,
+      slideStarted: false,
       standBlocked: false,
       footstep: false,
     };
@@ -142,6 +168,13 @@ export class PlayerController {
     if (this.standBlockedTimer > 0) this.standBlockedTimer = Math.max(0, this.standBlockedTimer - dt);
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.8);
     if (this.damageIndicatorTimer > 0) this.damageIndicatorTimer = Math.max(0, this.damageIndicatorTimer - dt);
+    if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+    if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - dt);
+    if (this.grounded) {
+      this.coyoteTimer = PHYSICS_FEEL.coyoteTime;
+    } else if (this.coyoteTimer > 0) {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
 
     // 1. Mouse look (scaled by sensitivity and slightly reduced while ADS)
     const sens = 0.0022 * (settings?.mouseSensitivity ?? 1.0) * (input.aimHeld ? 0.68 : 1.0);
@@ -149,14 +182,20 @@ export class PlayerController {
     this.pitch -= (input.lookDeltaY || 0) * sens;
     this.pitch = Math.max(-this.config.maxPitch, Math.min(this.config.maxPitch, this.pitch));
 
-    // 2. Toggle crouch with low-ceiling prevention
+    // 2. Toggle crouch with low-ceiling prevention + sprint-to-crouch tactical momentum slide into cover!
     if (input.crouchToggled) {
       if (!this.crouched) {
+        const horizSpd = Math.hypot(this.velocity.x, this.velocity.z);
+        if (this.grounded && this.sprinting && horizSpd >= PHYSICS_FEEL.slideMinSpeed) {
+          this.slideTimer = PHYSICS_FEEL.slideDuration;
+          events.slideStarted = true;
+        }
         this.crouched = true;
         this.sprinting = false;
       } else {
         if (collisionWorld.canStandUp(this.position, this.config.radius, this.config.standHeight)) {
           this.crouched = false;
+          this.slideTimer = 0;
         } else {
           this.standBlockedTimer = 1.2;
           events.standBlocked = true;
@@ -182,11 +221,17 @@ export class PlayerController {
       !input.fireHeld;
     this.sprinting = wantsSprint;
 
+    const surface = detectFootstepSurface(this.position);
+    const inWater = this.grounded && surface === 'water';
+
     let targetSpeed = this.config.walkSpeed;
     if (this.crouched) {
       targetSpeed = this.config.crouchSpeed;
     } else if (this.sprinting) {
       targetSpeed = this.config.sprintSpeed;
+    }
+    if (inWater) {
+      targetSpeed *= PHYSICS_FEEL.waterSpeedScale;
     }
 
     // World XZ movement vectors from yaw (yaw=0 -> forward = (0, -1), right = (1, 0))
@@ -198,30 +243,49 @@ export class PlayerController {
     const wishX = (fwdX * moveForward + rightX * moveRight) * targetSpeed;
     const wishZ = (fwdZ * moveForward + rightZ * moveRight) * targetSpeed;
 
-    const accel = this.grounded ? this.config.groundAccel : this.config.airAccel;
-    const blend = Math.min(1, accel * dt);
-    if (inputLen > 0.01) {
-      this.velocity.x += (wishX - this.velocity.x) * blend;
-      this.velocity.z += (wishZ - this.velocity.z) * blend;
-    } else if (this.grounded) {
-      const decel = Math.min(1, this.config.friction * dt);
-      this.velocity.x *= 1 - decel;
-      this.velocity.z *= 1 - decel;
-      if (Math.abs(this.velocity.x) < 0.01) this.velocity.x = 0;
-      if (Math.abs(this.velocity.z) < 0.01) this.velocity.z = 0;
+    if (this.slideTimer > 0 && this.crouched && this.grounded) {
+      // Tactical cover slide: smooth controlled exponential deceleration preserving initial entry momentum (<= sprintSpeed)
+      const slideDrag = Math.max(0, 1 - dt * 3.4);
+      this.velocity.x *= slideDrag;
+      this.velocity.z *= slideDrag;
+      const slideSpd = Math.hypot(this.velocity.x, this.velocity.z);
+      if (slideSpd <= this.config.crouchSpeed * 1.05) {
+        this.slideTimer = 0;
+      }
+    } else {
+      const accel = this.grounded ? this.config.groundAccel : this.config.airAccel;
+      const blend = Math.min(1, accel * dt);
+      if (inputLen > 0.01) {
+        this.velocity.x += (wishX - this.velocity.x) * blend;
+        this.velocity.z += (wishZ - this.velocity.z) * blend;
+      } else if (this.grounded) {
+        const frictionScale = inWater ? PHYSICS_FEEL.waterFrictionScale : 1.0;
+        const decel = Math.min(1, this.config.friction * frictionScale * dt);
+        this.velocity.x *= 1 - decel;
+        this.velocity.z *= 1 - decel;
+        if (Math.abs(this.velocity.x) < 0.01) this.velocity.x = 0;
+        if (Math.abs(this.velocity.z) < 0.01) this.velocity.z = 0;
+      }
     }
 
-    // 4. Jump
-    if (input.jumpPressed && this.grounded) {
+    // 4. Coyote Time + Jump Input Buffering (responsive platforming without ever permitting double-jumps)
+    if (input.jumpPressed) {
+      this.jumpBufferTimer = PHYSICS_FEEL.jumpBufferTime;
+    }
+    if (this.jumpBufferTimer > 0 && (this.grounded || this.coyoteTimer > 0)) {
       this.velocity.y = this.config.jumpSpeed;
       this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.slideTimer = 0;
       events.jumped = true;
     }
 
-    // 5. Gravity & Capsule Physics + Heavy Landing Dip tracking
+    // 5. Gravity & Capsule Physics (with downhill ramp adhesion & ceiling velocity clamp)
     if (!this.grounded && this.velocity.y < 0) {
       this._airPeakFallSpeed = Math.max(this._airPeakFallSpeed, -this.velocity.y);
     }
+    const wasGrounded = this.grounded;
     this.velocity.y -= GAME_CONFIG.world.gravity * dt;
     const moveRes = collisionWorld.moveCapsule(
       this.position,
@@ -229,9 +293,15 @@ export class PlayerController {
       this.config.radius,
       this.getCapsuleHeight(),
       dt,
-      this.config.stepHeight
+      this.config.stepHeight,
+      wasGrounded
     );
     this.grounded = moveRes.grounded;
+    this.onRamp = Boolean(moveRes.onRamp);
+    if (moveRes.groundNormal) this.groundNormal = moveRes.groundNormal;
+    if (moveRes.hitCeiling && this.velocity.y > 0) {
+      this.velocity.y = 0;
+    }
 
     const bobScale = settings?.cameraBob ?? 1.0;
     if (!this._prevGrounded && this.grounded) {
@@ -240,6 +310,10 @@ export class PlayerController {
         this._landingDipVel = -dropForce * bobScale;
         if (this._airPeakFallSpeed > 4.2) {
           events.landedHard = true;
+        }
+        const fDmg = computeFallDamage(this._airPeakFallSpeed);
+        if (fDmg > 0) {
+          events.fallDamage = fDmg;
         }
       }
       this._airPeakFallSpeed = 0;

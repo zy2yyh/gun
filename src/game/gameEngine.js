@@ -4,7 +4,7 @@ import { GAME_CONFIG } from '../config/gameConfig.js';
 import { t, translateZoneName, onLangChange } from '../i18n/i18n.js';
 import { FixedTimestepLoop } from '../core/loop.js';
 import { InputManager } from '../core/input.js';
-import { CollisionWorld } from '../physics/collision.js';
+import { CollisionWorld, computeRicochetVector } from '../physics/collision.js';
 import {
   createLevelData,
   populateCollisionWorld,
@@ -482,6 +482,13 @@ export class GameEngine {
       this.audio.playFootstep(footSurf, this.player.sprinting || playerEvents.landedHard);
       this.levelHandles.livingWorld?.onPlayerFootstep(this.player.position, this.player.yaw);
     }
+    if (playerEvents.fallDamage > 0) {
+      const applied = this.player.applyDamage(playerEvents.fallDamage, null, this.mission.damageImmune);
+      if (applied) {
+        this.audio.playPlayerHit();
+        this.hud.showToast(t('toast.fallDamage', { dmg: playerEvents.fallDamage }), 1.5);
+      }
+    }
 
     // 3. Player firing hitscan + muzzle wall-occlusion check
     if (this._shotBurstTimer > 0) {
@@ -698,6 +705,16 @@ export class GameEngine {
       }
       this.renderer.spawnTracer(muzzleWorld, hit.point, false, this.player.position.y);
       this.renderer.spawnImpact(hit.point, hit.normal, false, fxSurface, this.player.position.y + 0.03);
+      // Spawn authentic grazing-angle steel ricochet tracer when bullet skims metal/electric surfaces
+      const ricochetDir = computeRicochetVector(baseDir, hit.normal, fxSurface);
+      if (ricochetDir) {
+        const ricEnd = {
+          x: hit.point.x + ricochetDir.x * 7.5,
+          y: hit.point.y + ricochetDir.y * 7.5,
+          z: hit.point.z + ricochetDir.z * 7.5,
+        };
+        this.renderer.spawnTracer(hit.point, ricEnd, false, this.player.position.y);
+      }
       if (!playedCustomAudio) {
         this.audio.playImpact?.(fxSurface);
       }
