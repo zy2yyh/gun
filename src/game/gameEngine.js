@@ -198,7 +198,7 @@ export class GameEngine {
     const live = params.get('live') === '1';
     const qualityOverride = params.get('quality');
 
-    if (qualityOverride === 'low' || qualityOverride === 'medium') {
+    if (qualityOverride === 'low' || qualityOverride === 'medium' || qualityOverride === 'high') {
       this.updateSettings({ quality: qualityOverride });
       this.hud.syncSettingsUI(this.settings);
     }
@@ -218,7 +218,7 @@ export class GameEngine {
       const el = document.createElement('div');
       el.id = 'bench-perf-strip';
       el.style.cssText =
-        'position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;' +
+        'position:fixed;bottom:64px;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;' +
         'background:rgba(8,12,18,0.88);border:1px solid rgba(234,181,71,0.65);color:#e6e9ec;' +
         'font:700 12px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;padding:5px 12px;letter-spacing:0.04em;';
       document.body.appendChild(el);
@@ -340,6 +340,9 @@ export class GameEngine {
 
   startNewRun() {
     this.audio.unlock();
+    if (this._benchConfig) {
+      this._benchConfig.camPreset = 'spawn';
+    }
     this._resetSimulationState();
     this.phase = 'playing';
     this.audio.setPaused(false);

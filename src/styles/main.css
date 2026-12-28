@@ -2111,6 +2111,27 @@ html, body {
 .lang-btn.active{color:#EAB547}
 .lang-sep{color:rgba(132,145,158,.45);font-size:10px;user-select:none}
 
+/* Improved legibility over bright sky, dam concrete & control-room displays */
+.menu-topbar,
+.menu-bottombar {
+  text-shadow: 0 1px 4px rgba(8, 12, 18, 0.88);
+}
+
+#compass-bar {
+  background: rgba(16, 21, 27, 0.56);
+  border-radius: 2px;
+}
+
+.compass-tick,
+.compass-heading {
+  text-shadow: 0 1px 3px rgba(8, 12, 18, 0.92);
+}
+
+.obj-label {
+  background: rgba(16, 21, 27, 0.78);
+  text-shadow: 0 1px 2px rgba(8, 12, 18, 0.85);
+}
+
 .webgl-error-box {
   line-height: 1.7;
   color: #f4b7b4;

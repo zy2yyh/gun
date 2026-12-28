@@ -596,7 +596,7 @@ export function createLevelData() {
       position: { x: -49.15, y: 5.3, z: 3.5 },
       colliderId: 'breaker_cabinet_A',
       markerPosition: { x: -49.6, y: 7.0, z: 3.5 },
-      range: 2.0,
+      range: 2.65,
     },
     breaker_B: {
       id: 'breaker_B',
@@ -606,7 +606,7 @@ export function createLevelData() {
       position: { x: 49.15, y: 1.3, z: 3.5 },
       colliderId: 'breaker_cabinet_B',
       markerPosition: { x: 49.6, y: 3.0, z: 3.5 },
-      range: 2.0,
+      range: 2.65,
     },
     recorder: {
       id: 'recorder',

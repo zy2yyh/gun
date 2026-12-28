@@ -13,6 +13,7 @@
   "scripts": {
     "dev": "vite",
     "test": "node --test tests/*.test.js",
+    "test:unit": "node --test tests/weapon.test.js tests/mission.test.js tests/physics_combat.test.js tests/i18n.test.js tests/ux_accessibility.test.js",
     "build": "node scripts/build-singlefile.mjs",
     "preview": "vite preview"
   },

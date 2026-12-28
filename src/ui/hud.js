@@ -183,7 +183,12 @@ export function formatPointerHintState(locked = false, paused = false) {
 }
 
 export function formatSettingsSummary(quality = 'medium', muted = false, showFps = false) {
-  const qualityLabel = quality === 'low' ? t('settings.qualLow') : t('settings.qualMed');
+  const qualityLabel =
+    quality === 'low'
+      ? t('settings.qualLow')
+      : quality === 'high'
+        ? t('settings.qualHighFull')
+        : t('settings.qualMed');
   const audioLabel = muted ? t('settings.audioMuted') : t('settings.audioOn');
   const fpsLabel = showFps ? t('settings.fpsOn') : t('settings.fpsOff');
   return { text: `${qualityLabel} · ${audioLabel} · ${fpsLabel}`, qualityLabel, audioLabel, fpsLabel };
@@ -642,8 +647,9 @@ export class HudManager {
             <div class="setting-row-card">
               <span id="label-quality">${t('settings.quality')}</span>
               <div class="segmented-control" role="group" aria-label="Quality">
-                <button type="button" id="qual-medium" class="seg-btn active" data-quality="medium">${t('settings.qualMed')}</button>
-                <button type="button" id="qual-low" class="seg-btn" data-quality="low">${t('settings.qualLow')}</button>
+                <button type="button" id="qual-high" class="seg-btn" data-quality="high" aria-pressed="false">${t('settings.qualHighFull')}</button>
+                <button type="button" id="qual-medium" class="seg-btn active" data-quality="medium" aria-pressed="true">${t('settings.qualMed')}</button>
+                <button type="button" id="qual-low" class="seg-btn" data-quality="low" aria-pressed="false">${t('settings.qualLow')}</button>
               </div>
             </div>
 
@@ -831,6 +837,7 @@ export class HudManager {
       valVol: this.root.querySelector('#val-vol'),
       setBob: this.root.querySelector('#set-bob'),
       valBob: this.root.querySelector('#val-bob'),
+      qualHigh: this.root.querySelector('#qual-high'),
       qualMedium: this.root.querySelector('#qual-medium'),
       qualLow: this.root.querySelector('#qual-low'),
       setDynRes: this.root.querySelector('#set-dynres'),
@@ -924,6 +931,7 @@ export class HudManager {
     this.el.setBob.addEventListener('input', () => emitSettings());
     this.el.setDynRes.addEventListener('change', () => emitSettings());
     this.el.setShowFps.addEventListener('change', () => emitSettings());
+    if (this.el.qualHigh) this.el.qualHigh.addEventListener('click', () => emitSettings('high'));
     this.el.qualMedium.addEventListener('click', () => emitSettings('medium'));
     this.el.qualLow.addEventListener('click', () => emitSettings('low'));
   }
@@ -950,8 +958,17 @@ export class HudManager {
     this.el.valBob.textContent = formatSettingsSliderReadout('volume', this.settings.cameraBob);
     this._paintRangeTrack(this.el.setBob);
 
-    this.el.qualMedium.classList.toggle('active', this.settings.quality !== 'low');
-    this.el.qualLow.classList.toggle('active', this.settings.quality === 'low');
+    const isHigh = this.settings.quality === 'high';
+    const isLow = this.settings.quality === 'low';
+    const isMed = !isHigh && !isLow;
+    if (this.el.qualHigh) {
+      this.el.qualHigh.classList.toggle('active', isHigh);
+      this.el.qualHigh.setAttribute('aria-pressed', String(isHigh));
+    }
+    this.el.qualMedium.classList.toggle('active', isMed);
+    this.el.qualMedium.setAttribute('aria-pressed', String(isMed));
+    this.el.qualLow.classList.toggle('active', isLow);
+    this.el.qualLow.setAttribute('aria-pressed', String(isLow));
     this.el.setDynRes.checked = Boolean(this.settings.dynamicResolution);
     this.el.setShowFps.checked = Boolean(this.settings.showFps);
     this.el.fps.classList.toggle('hidden', !this.settings.showFps);
@@ -1013,6 +1030,7 @@ export class HudManager {
     setText('#label-vol', 'settings.vol');
     setText('#label-bob', 'settings.bob');
     setText('#label-quality', 'settings.quality');
+    setText('#qual-high', 'settings.qualHighFull');
     setText('#qual-medium', 'settings.qualMed');
     setText('#qual-low', 'settings.qualLow');
     setText('#label-dynres', 'settings.dynRes');
@@ -1034,10 +1052,22 @@ export class HudManager {
             <span class="keycap-group"><kbd class="kbd">SPACE</kbd></span>
             <span class="keybind-action">${t('key.space')}</span>
           </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">MOUSE</kbd><kbd class="kbd">↑↓←→</kbd></span>
+            <span class="keybind-action">${t('key.mouseLook')}</span>
+          </div>
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">H</kbd></span>
+            <span class="keybind-action">${t('key.hudToggle')}</span>
+          </div>
         </div>
         <div class="keymap-col">
           <div class="keymap-col-title">${t('controls.colCombat')}</div>
           ${legend.slice(3).map((e) => `<div class="keymap-row"><span class="keycap-group"><kbd class="kbd">${e.key}</kbd></span><span class="keybind-action">${e.action}</span></div>`).join('')}
+          <div class="keymap-row">
+            <span class="keycap-group"><kbd class="kbd">F</kbd></span>
+            <span class="keybind-action">${t('key.kbFire')}</span>
+          </div>
         </div>
       `;
     }

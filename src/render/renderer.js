@@ -271,8 +271,9 @@ export class GameRenderer {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const dpr = window.devicePixelRatio || 1;
-    // Cap effective render buffer at native 1920x1080 max so macOS Retina never wastes 2.25x fill-rate (2880x1620)!
-    const maxCapDpr = w >= 1600 ? 1.0 : Math.min(dpr, 1.25);
+    const isHigh = this.settings.quality === 'high';
+    // Cap effective render buffer at native 1920x1080 on medium; allow up to 1.5x DPR on High quality!
+    const maxCapDpr = isHigh ? Math.min(dpr, 1.5) : w >= 1600 ? 1.0 : Math.min(dpr, 1.25);
     const baseDpr = this.settings.quality === 'low' ? Math.min(1.0, maxCapDpr) : maxCapDpr;
     const appliedDpr = Math.max(0.6, baseDpr * this.resScale);
     this.renderer.setPixelRatio(appliedDpr);

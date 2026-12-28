@@ -75,9 +75,9 @@ export const GAME_CONFIG = {
   },
 
   mission: {
-    breakerInteractRange: 2.0,
+    breakerInteractRange: 2.65,
     breakerHoldDuration: 1.5,
-    breakerAimCosThreshold: Math.cos((28 * Math.PI) / 180),
+    breakerAimCosThreshold: Math.cos((36 * Math.PI) / 180),
     recorderInteractRange: 3.2,
     winchInteractRange: 3.0,
     extractionDuration: 8.0,

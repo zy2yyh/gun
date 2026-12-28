@@ -491,12 +491,13 @@ export class CinemaPostProcess {
 
   setQuality(quality) {
     const isLow = quality === 'low';
+    const isHigh = quality === 'high';
     this.enableSSAO = !isLow;
     this.enableBloom = true;
     this.enableFXAA = !isLow;
-    this.worldAtmosMat.uniforms.uAOStrength.value = isLow ? 0.0 : 0.92;
+    this.worldAtmosMat.uniforms.uAOStrength.value = isLow ? 0.0 : isHigh ? 1.0 : 0.92;
     this.worldAtmosMat.uniforms.uFogStrength.value = isLow ? 0.75 : 1.0;
-    this.toneMapMat.uniforms.uBloomStrength.value = isLow ? 0.22 : 0.40;
+    this.toneMapMat.uniforms.uBloomStrength.value = isLow ? 0.22 : isHigh ? 0.44 : 0.40;
     this.fxaaOutputMat.uniforms.uEnableFXAA.value = isLow ? 0.0 : 1.0;
   }
 

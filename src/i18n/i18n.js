@@ -28,7 +28,7 @@ export const DICT = {
     // Keybinds
     'key.wasd': '四向移动',
     'key.shift': '按住冲刺',
-    'key.c': '切换蹲姿（低顶防站起）',
+    'key.c': '切换蹲伏（低顶防站起）',
     'key.lmb': '连续射击（600 RPM）',
     'key.rmb': '全息开镜（专注视野）',
     'key.r': '换弹（战术 / 空仓拉栓）',
@@ -36,7 +36,10 @@ export const DICT = {
     'key.v': '检视武器',
     'key.e': '交互 / 长按切断供电',
     'key.esc': '暂停行动',
-    'key.space': '跳跃 · 鼠标环视瞄准',
+    'key.space': '跳跃',
+    'key.mouseLook': '鼠标环视瞄准（或方向键备选）',
+    'key.kbFire': '键盘开火（无指针锁定时可用）',
+    'key.hudToggle': '隐藏 / 恢复界面 HUD',
 
     // Main menu
     'menu.weather': '暴雨 7°C',
@@ -73,6 +76,7 @@ export const DICT = {
     'settings.bob': '镜头晃动',
     'settings.quality': '画质档位',
     'settings.qualHigh': '高',
+    'settings.qualHighFull': '高画质',
     'settings.qualMedShort': '中',
     'settings.qualLowShort': '低',
     'settings.qualMed': '中画质',
@@ -202,7 +206,10 @@ export const DICT = {
     'key.v': 'Inspect Weapon',
     'key.e': 'Interact / Hold to Cut Power',
     'key.esc': 'Pause Mission',
-    'key.space': 'Jump · Mouse Look & Aim',
+    'key.space': 'Jump',
+    'key.mouseLook': 'Mouse Look & Aim (or Arrow Keys)',
+    'key.kbFire': 'Keyboard Fire (Pointer-Lock Fallback)',
+    'key.hudToggle': 'Toggle HUD Visibility',
 
     // Main menu
     'menu.weather': 'STORM 7°C',
@@ -239,6 +246,7 @@ export const DICT = {
     'settings.bob': 'Head Bobbing',
     'settings.quality': 'Graphics Quality',
     'settings.qualHigh': 'HIGH',
+    'settings.qualHighFull': 'High',
     'settings.qualMedShort': 'MED',
     'settings.qualLowShort': 'LOW',
     'settings.qualMed': 'Medium',
