@@ -149,11 +149,19 @@ export class InputManager {
 
   _onKeyDown(event) {
     const code = event.code;
+    const targetTag = event.target?.tagName;
+    const isTyping = targetTag === 'INPUT' || targetTag === 'TEXTAREA' || Boolean(event.target?.isContentEditable);
+
     if (code === 'Escape') {
+      if (isTyping && typeof event.target?.blur === 'function') {
+        event.target.blur();
+        return;
+      }
       this.clearAll();
       this.onPauseRequested('escape');
       return;
     }
+    if (isTyping) return;
     if (code === 'Enter') {
       this.onEnterPressed();
     }

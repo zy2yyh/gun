@@ -6,6 +6,15 @@
 
 import { GAME_CONFIG } from '../config/gameConfig.js';
 import { t, getLang, setLang, onLangChange, translateZoneName } from '../i18n/i18n.js';
+import { createLeaderboardStore } from '../game/leaderboard.js';
+
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export function formatMissionClock(elapsedSeconds = 0) {
   const n = Number(elapsedSeconds);
@@ -311,6 +320,7 @@ const SVG_ICONS = {
   stanceCrouch: `<svg class="stance-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="5.2" r="1.5"/><path d="M8.5 7l-1.5 3.2 2.8 1.3-.8 2.8M6 8.2l3.8.5"/></svg>`,
   stanceSprint: `<svg class="stance-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.2" cy="3" r="1.4"/><path d="M9.5 5L7.8 9l2.6 1.8-.9 3.2M7.8 9l-2.8 3.2M6.2 6.8l4.8.6"/></svg>`,
   check: `<svg class="obj-check-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4l3.1 3.1L12.8 4.8"/></svg>`,
+  trophy: `<svg class="cmd-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5h7v4a3.5 3.5 0 0 1-7 0v-4z"/><path d="M4.5 4H2.5v1.5a2 2 0 0 0 2 2M11.5 4h2v1.5a2 2 0 0 1-2 2"/><path d="M8 10v3M5.5 13.5h5"/></svg>`,
 };
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 14;
@@ -338,11 +348,17 @@ function shortestAngleDiffDeg(targetDeg, headingDeg) {
 }
 
 export class HudManager {
-  constructor(rootEl, handlers, initialSettings) {
+  constructor(rootEl, handlers, initialSettings, leaderboardStore = null) {
     this.root = rootEl;
     this.handlers = handlers;
     this.settings = { ...GAME_CONFIG.defaultSettings, ...initialSettings };
+    this.leaderboard = leaderboardStore || createLeaderboardStore();
     this.subScreenReturn = 'menu';
+    this._activeScreen = 'menu';
+    this._lbScope = 'all';
+    this._lbSortBy = 'score';
+    this._lbClearArmed = false;
+    this._lbFeedbackTimer = null;
     this.hitmarkerTimer = 0;
     this.toastTimer = 0;
     this.cues = [];
@@ -540,6 +556,10 @@ export class HudManager {
                 <span class="cmd-btn-left">${SVG_ICONS.play}<span id="btn-start-label">${t('menu.start')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
+              <button id="btn-menu-leaderboard" class="cmd-btn">
+                <span class="cmd-btn-left">${SVG_ICONS.trophy}<span id="btn-menu-leaderboard-label">${t('menu.leaderboard')}</span></span>
+                <span class="cmd-arrow">▸</span>
+              </button>
               <button id="btn-menu-settings" class="cmd-btn">
                 <span class="cmd-btn-left">${SVG_ICONS.sliders}<span id="btn-menu-settings-label">${t('menu.settings')}</span></span>
                 <span class="cmd-arrow">▸</span>
@@ -574,6 +594,10 @@ export class HudManager {
             <div class="btn-stack">
               <button id="btn-resume" class="cmd-btn primary">
                 <span class="cmd-btn-left">${SVG_ICONS.play}<span id="btn-resume-label">${t('pause.resume')}</span></span>
+                <span class="cmd-arrow">▸</span>
+              </button>
+              <button id="btn-pause-leaderboard" class="cmd-btn">
+                <span class="cmd-btn-left">${SVG_ICONS.trophy}<span id="btn-pause-leaderboard-label">${t('pause.leaderboard')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
               <button id="btn-pause-settings" class="cmd-btn">
@@ -698,6 +722,77 @@ export class HudManager {
         </div>
       </div>
 
+      <!-- Leaderboard Overlay -->
+      <div id="screen-leaderboard" class="overlay hidden">
+        <div class="panel-shell wide">
+          <div class="panel lb-panel">
+            <div class="panel-kicker"><span>OPS // LEADERBOARD</span><span>SECTOR 07</span></div>
+            <div class="lb-head-row">
+              <h2 id="lb-title" class="section-title" style="margin-bottom:0;">${t('lb.title')}</h2>
+              <div class="lb-callsign-box">
+                <label id="lb-callsign-label" for="lb-callsign-input">${t('lb.callsignLabel')}</label>
+                <input id="lb-callsign-input" class="lb-input" type="text" maxlength="14" autocomplete="off" spellcheck="false" />
+              </div>
+            </div>
+
+            <div class="lb-summary-strip">
+              <div class="lb-sum-cell">
+                <span id="lb-sum-clears-label" class="lb-sum-label">${t('lb.statClears')}</span>
+                <span id="lb-sum-clears" class="lb-sum-val">0</span>
+              </div>
+              <div class="lb-sum-cell">
+                <span id="lb-sum-score-label" class="lb-sum-label">${t('lb.statBestScore')}</span>
+                <span id="lb-sum-score" class="lb-sum-val">0</span>
+              </div>
+              <div class="lb-sum-cell">
+                <span id="lb-sum-fastest-label" class="lb-sum-label">${t('lb.statFastest')}</span>
+                <span id="lb-sum-fastest" class="lb-sum-val">--:--</span>
+              </div>
+            </div>
+
+            <div class="lb-toolbar">
+              <div class="segmented-control" role="group" aria-label="Scope">
+                <button type="button" id="lb-scope-all" class="seg-btn active" data-scope="all">${t('lb.scopeAll')}</button>
+                <button type="button" id="lb-scope-personal" class="seg-btn" data-scope="personal">${t('lb.scopePersonal')}</button>
+              </div>
+              <div class="segmented-control" role="group" aria-label="Sort">
+                <button type="button" id="lb-sort-score" class="seg-btn active" data-sort="score">${t('lb.sortScore')}</button>
+                <button type="button" id="lb-sort-time" class="seg-btn" data-sort="time">${t('lb.sortTime')}</button>
+              </div>
+            </div>
+
+            <div class="lb-table-wrap">
+              <table class="lb-table">
+                <thead>
+                  <tr>
+                    <th id="lb-th-rank">${t('lb.colRank')}</th>
+                    <th id="lb-th-op">${t('lb.colOperator')}</th>
+                    <th id="lb-th-grade">${t('lb.colGrade')}</th>
+                    <th id="lb-th-score">${t('lb.colScore')}</th>
+                    <th id="lb-th-time">${t('lb.colTime')}</th>
+                    <th id="lb-th-acc">${t('lb.colAcc')}</th>
+                  </tr>
+                </thead>
+                <tbody id="lb-tbody"></tbody>
+              </table>
+              <div id="lb-empty" class="lb-empty hidden">${t('lb.emptyPersonal')}</div>
+            </div>
+
+            <div id="lb-feedback" class="lb-feedback hidden" aria-live="polite"></div>
+
+            <div class="lb-footer-row">
+              <button type="button" id="btn-lb-export" class="lb-mini-btn">${t('lb.exportBtn')}</button>
+              <button type="button" id="btn-lb-import" class="lb-mini-btn">${t('lb.importBtn')}</button>
+              <button type="button" id="btn-lb-clear" class="lb-mini-btn danger">${t('lb.clearBtn')}</button>
+              <button type="button" id="btn-lb-back" class="cmd-btn primary lb-back-btn">
+                <span class="cmd-btn-left"><span id="btn-lb-back-label">${t('lb.back')}</span></span>
+                <span class="cmd-arrow">▸</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Result Debrief Overlay -->
       <div id="screen-result" class="overlay hidden">
         <div class="panel-shell">
@@ -709,6 +804,24 @@ export class HudManager {
             </div>
             <h2 id="result-title" class="section-title">${t('result.victoryTitle')}</h2>
             <p id="result-desc" class="panel-desc">${t('result.victoryDesc')}</p>
+
+            <div id="lb-result-strip" class="lb-result-strip hidden">
+              <div class="lb-result-top">
+                <div>
+                  <div id="result-score-label" class="lb-result-kicker">${t('result.scoreLabel')}</div>
+                  <div id="result-score-val" class="lb-result-score">0</div>
+                </div>
+                <div class="lb-result-badges">
+                  <span id="result-rank-badge" class="lb-rank-pill">RANK #1</span>
+                  <span id="result-pb-badge" class="lb-pb-pill hidden">${t('result.newBest')}</span>
+                  <span id="result-fast-badge" class="lb-fast-pill hidden">${t('result.newFastest')}</span>
+                </div>
+              </div>
+              <div class="lb-result-callsign-row">
+                <input id="result-callsign-input" class="lb-input" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="${t('result.callsignPlaceholder')}" />
+                <button type="button" id="btn-result-save-callsign" class="lb-mini-btn">${t('result.callsignSave')}</button>
+              </div>
+            </div>
 
             <div id="debrief-stats-grid" class="stats-grid">
               <div class="stat-card">
@@ -733,6 +846,10 @@ export class HudManager {
                 <span class="cmd-btn-left">${SVG_ICONS.restart}<span id="btn-result-restart-label">${t('result.restart')}</span></span>
                 <span class="cmd-arrow">▸</span>
               </button>
+              <button id="btn-result-leaderboard" class="cmd-btn">
+                <span class="cmd-btn-left">${SVG_ICONS.trophy}<span id="btn-result-leaderboard-label">${t('result.leaderboard')}</span></span>
+                <span class="cmd-arrow">▸</span>
+              </button>
               <button id="btn-result-menu" class="cmd-btn">
                 <span class="cmd-btn-left">${SVG_ICONS.exit}<span id="btn-result-menu-label">${t('result.menu')}</span></span>
                 <span class="cmd-arrow">▸</span>
@@ -749,6 +866,7 @@ export class HudManager {
       pause: this.root.querySelector('#screen-pause'),
       settings: this.root.querySelector('#screen-settings'),
       controls: this.root.querySelector('#screen-controls'),
+      leaderboard: this.root.querySelector('#screen-leaderboard'),
       result: this.root.querySelector('#screen-result'),
       menuClock: this.root.querySelector('#menu-live-clock'),
 
@@ -849,6 +967,27 @@ export class HudManager {
       statTime: this.root.querySelector('#stat-time'),
       statKills: this.root.querySelector('#stat-kills'),
       statAcc: this.root.querySelector('#stat-acc'),
+
+      lbCallsignInput: this.root.querySelector('#lb-callsign-input'),
+      lbSumClears: this.root.querySelector('#lb-sum-clears'),
+      lbSumScore: this.root.querySelector('#lb-sum-score'),
+      lbSumFastest: this.root.querySelector('#lb-sum-fastest'),
+      lbScopeAll: this.root.querySelector('#lb-scope-all'),
+      lbScopePersonal: this.root.querySelector('#lb-scope-personal'),
+      lbSortScore: this.root.querySelector('#lb-sort-score'),
+      lbSortTime: this.root.querySelector('#lb-sort-time'),
+      lbTbody: this.root.querySelector('#lb-tbody'),
+      lbEmpty: this.root.querySelector('#lb-empty'),
+      lbFeedback: this.root.querySelector('#lb-feedback'),
+      lbClearBtn: this.root.querySelector('#btn-lb-clear'),
+
+      lbResultStrip: this.root.querySelector('#lb-result-strip'),
+      resultScoreVal: this.root.querySelector('#result-score-val'),
+      resultRankBadge: this.root.querySelector('#result-rank-badge'),
+      resultPbBadge: this.root.querySelector('#result-pb-badge'),
+      resultFastBadge: this.root.querySelector('#result-fast-badge'),
+      resultCallsignInput: this.root.querySelector('#result-callsign-input'),
+      resultSaveCallsignBtn: this.root.querySelector('#btn-result-save-callsign'),
     };
   }
 
@@ -882,10 +1021,12 @@ export class HudManager {
     }
 
     this.root.querySelector('#btn-start').addEventListener('click', () => this.handlers.onStart());
+    this.root.querySelector('#btn-menu-leaderboard').addEventListener('click', () => this.showLeaderboard('menu'));
     this.root.querySelector('#btn-menu-settings').addEventListener('click', () => this.showSettings('menu'));
     this.root.querySelector('#btn-menu-controls').addEventListener('click', () => this.showControls('menu'));
 
     this.root.querySelector('#btn-resume').addEventListener('click', () => this.handlers.onResume());
+    this.root.querySelector('#btn-pause-leaderboard').addEventListener('click', () => this.showLeaderboard('pause'));
     this.root.querySelector('#btn-pause-settings').addEventListener('click', () => this.showSettings('pause'));
     this.root.querySelector('#btn-pause-controls').addEventListener('click', () => this.showControls('pause'));
     this.root.querySelector('#btn-pause-restart').addEventListener('click', () => this.handlers.onRestart());
@@ -902,9 +1043,98 @@ export class HudManager {
     this.root.querySelector('#btn-controls-back').addEventListener('click', () => {
       this.showScreen(this.subScreenReturn);
     });
+    this.root.querySelector('#btn-lb-back').addEventListener('click', () => {
+      this.showScreen(this.subScreenReturn);
+    });
 
     this.root.querySelector('#btn-result-restart').addEventListener('click', () => this.handlers.onRestart());
+    this.root.querySelector('#btn-result-leaderboard').addEventListener('click', () => this.showLeaderboard('result'));
     this.root.querySelector('#btn-result-menu').addEventListener('click', () => this.handlers.onReturnToMenu());
+
+    // Leaderboard interactions
+    this.el.lbScopeAll?.addEventListener('click', () => {
+      this._lbScope = 'all';
+      this.renderLeaderboard();
+    });
+    this.el.lbScopePersonal?.addEventListener('click', () => {
+      this._lbScope = 'personal';
+      this.renderLeaderboard();
+    });
+    this.el.lbSortScore?.addEventListener('click', () => {
+      this._lbSortBy = 'score';
+      this.renderLeaderboard();
+    });
+    this.el.lbSortTime?.addEventListener('click', () => {
+      this._lbSortBy = 'time';
+      this.renderLeaderboard();
+    });
+    this.el.lbCallsignInput?.addEventListener('change', () => {
+      const clean = this.leaderboard.setCallsign(this.el.lbCallsignInput.value);
+      this.el.lbCallsignInput.value = clean;
+      if (this.el.resultCallsignInput) this.el.resultCallsignInput.value = clean;
+      this.renderLeaderboard();
+    });
+    this.root.querySelector('#btn-lb-export')?.addEventListener('click', () => {
+      const code = this.leaderboard.exportShareCode();
+      if (!code) {
+        this._showLeaderboardFeedback(t('lb.exportEmpty'), true);
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      } else if (typeof window !== 'undefined' && typeof window.prompt === 'function') {
+        window.prompt(t('lb.exportBtn'), code);
+      }
+      this._showLeaderboardFeedback(t('lb.exportCopied', { count: this.leaderboard.getPersonalCount() }));
+    });
+    this.root.querySelector('#btn-lb-import')?.addEventListener('click', () => {
+      if (typeof window === 'undefined' || typeof window.prompt !== 'function') return;
+      const raw = window.prompt(t('lb.importPrompt'), '');
+      if (!raw) return;
+      const res = this.leaderboard.importShareCode(raw);
+      if (!res.ok) {
+        this._showLeaderboardFeedback(t('lb.importInvalid'), true);
+      } else {
+        this._showLeaderboardFeedback(t('lb.importDone', { count: res.importedCount }));
+        this.renderLeaderboard();
+      }
+    });
+    this.el.lbClearBtn?.addEventListener('click', () => {
+      if (!this._lbClearArmed) {
+        this._lbClearArmed = true;
+        this.el.lbClearBtn.textContent = t('lb.clearConfirm');
+        return;
+      }
+      this._lbClearArmed = false;
+      this.leaderboard.clearPersonal();
+      this.el.lbClearBtn.textContent = t('lb.clearBtn');
+      this._showLeaderboardFeedback(t('lb.cleared'));
+      this.renderLeaderboard();
+    });
+
+    const saveResultCallsign = () => {
+      if (!this.el.resultCallsignInput) return;
+      const entryId = this._lastResultPayload?.leaderboardResult?.entry?.id;
+      const clean = entryId
+        ? this.leaderboard.updateEntryCallsign(entryId, this.el.resultCallsignInput.value)
+        : this.leaderboard.setCallsign(this.el.resultCallsignInput.value);
+      this.el.resultCallsignInput.value = clean;
+      if (this.el.lbCallsignInput) this.el.lbCallsignInput.value = clean;
+      if (this.el.resultSaveCallsignBtn) {
+        this.el.resultSaveCallsignBtn.textContent = t('result.callsignSaved');
+        setTimeout(() => {
+          if (this.el.resultSaveCallsignBtn) this.el.resultSaveCallsignBtn.textContent = t('result.callsignSave');
+        }, 1200);
+      }
+    };
+    this.el.resultSaveCallsignBtn?.addEventListener('click', saveResultCallsign);
+    this.el.resultCallsignInput?.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        saveResultCallsign();
+        this.el.resultCallsignInput.blur();
+      }
+    });
 
     const emitSettings = (qualityOverride = null) => {
       this.settings = {
@@ -991,6 +1221,7 @@ export class HudManager {
     setHtml('#menu-step-2', 'menu.step2');
     setHtml('#menu-step-3', 'menu.step3');
     setText('#btn-start-label', 'menu.start');
+    setText('#btn-menu-leaderboard-label', 'menu.leaderboard');
     setText('#btn-menu-settings-label', 'menu.settings');
     setText('#btn-menu-controls-label', 'menu.controls');
     setText('#menu-bottom-hint', 'menu.bottomHint');
@@ -1000,6 +1231,7 @@ export class HudManager {
     setText('#pause-title', 'pause.title');
     setText('#pause-reason', 'pause.desc');
     setText('#btn-resume-label', 'pause.resume');
+    setText('#btn-pause-leaderboard-label', 'pause.leaderboard');
     setText('#btn-pause-settings-label', 'pause.settings');
     setText('#btn-pause-controls-label', 'pause.controls');
     setText('#btn-pause-restart-label', 'pause.restart');
@@ -1046,8 +1278,42 @@ export class HudManager {
     setText('#stat-label-time', 'result.statTime');
     setText('#stat-label-kills', 'result.statKills');
     setText('#stat-label-acc', 'result.statAcc');
+    setText('#result-score-label', 'result.scoreLabel');
+    setText('#result-pb-badge', 'result.newBest');
+    setText('#result-fast-badge', 'result.newFastest');
+    setText('#btn-result-save-callsign', 'result.callsignSave');
+    setText('#btn-result-leaderboard-label', 'result.leaderboard');
     setText('#btn-result-restart-label', 'result.restart');
     setText('#btn-result-menu-label', 'result.menu');
+    if (this.el.resultCallsignInput) {
+      this.el.resultCallsignInput.placeholder = t('result.callsignPlaceholder');
+    }
+
+    // Leaderboard Overlay labels
+    setText('#lb-title', 'lb.title');
+    setText('#lb-callsign-label', 'lb.callsignLabel');
+    setText('#lb-sum-clears-label', 'lb.statClears');
+    setText('#lb-sum-score-label', 'lb.statBestScore');
+    setText('#lb-sum-fastest-label', 'lb.statFastest');
+    setText('#lb-scope-all', 'lb.scopeAll');
+    setText('#lb-scope-personal', 'lb.scopePersonal');
+    setText('#lb-sort-score', 'lb.sortScore');
+    setText('#lb-sort-time', 'lb.sortTime');
+    setText('#lb-th-rank', 'lb.colRank');
+    setText('#lb-th-op', 'lb.colOperator');
+    setText('#lb-th-grade', 'lb.colGrade');
+    setText('#lb-th-score', 'lb.colScore');
+    setText('#lb-th-time', 'lb.colTime');
+    setText('#lb-th-acc', 'lb.colAcc');
+    setText('#lb-empty', 'lb.emptyPersonal');
+    setText('#btn-lb-export', 'lb.exportBtn');
+    setText('#btn-lb-import', 'lb.importBtn');
+    if (this.el.lbClearBtn) {
+      this.el.lbClearBtn.textContent = this._lbClearArmed ? t('lb.clearConfirm') : t('lb.clearBtn');
+    }
+    setText('#btn-lb-back-label', 'lb.back');
+    this.renderLeaderboard();
+
     if (this._lastResultPayload && this.el.result && !this.el.result.classList.contains('hidden')) {
       this._renderResultPayload(this._lastResultPayload);
     }
@@ -1112,21 +1378,97 @@ export class HudManager {
     this.showScreen('controls');
   }
 
+  showLeaderboard(fromScreen) {
+    this.subScreenReturn = fromScreen;
+    this._lbClearArmed = false;
+    if (this.el.lbClearBtn) this.el.lbClearBtn.textContent = t('lb.clearBtn');
+    this.renderLeaderboard();
+    this.showScreen('leaderboard');
+  }
+
+  handleEscape() {
+    if (this._activeScreen === 'leaderboard' || this._activeScreen === 'settings' || this._activeScreen === 'controls') {
+      this.showScreen(this.subScreenReturn || 'menu');
+      return true;
+    }
+    return false;
+  }
+
+  _showLeaderboardFeedback(msg, isError = false) {
+    if (!this.el.lbFeedback) return;
+    this.el.lbFeedback.textContent = msg;
+    this.el.lbFeedback.classList.remove('hidden', 'error');
+    if (isError) this.el.lbFeedback.classList.add('error');
+    if (this._lbFeedbackTimer) clearTimeout(this._lbFeedbackTimer);
+    this._lbFeedbackTimer = setTimeout(() => {
+      this.el.lbFeedback?.classList.add('hidden');
+    }, 2800);
+  }
+
+  renderLeaderboard() {
+    if (!this.el?.lbTbody || !this.leaderboard) return;
+    const summary = this.leaderboard.getSummary();
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    if (this.el.lbCallsignInput && activeEl !== this.el.lbCallsignInput) {
+      this.el.lbCallsignInput.value = this.leaderboard.getCallsign();
+    }
+    if (this.el.lbSumClears) this.el.lbSumClears.textContent = String(summary.totalClears);
+    if (this.el.lbSumScore) this.el.lbSumScore.textContent = summary.bestScore > 0 ? summary.bestScore.toLocaleString('en-US') : '0';
+    if (this.el.lbSumFastest) {
+      this.el.lbSumFastest.textContent = summary.fastestTime !== null ? formatMissionClock(summary.fastestTime) : '--:--';
+    }
+
+    this.el.lbScopeAll?.classList.toggle('active', this._lbScope === 'all');
+    this.el.lbScopePersonal?.classList.toggle('active', this._lbScope === 'personal');
+    this.el.lbSortScore?.classList.toggle('active', this._lbSortBy === 'score');
+    this.el.lbSortTime?.classList.toggle('active', this._lbSortBy === 'time');
+
+    const rows = this.leaderboard.getEntries({ scope: this._lbScope, sortBy: this._lbSortBy, limit: 20 });
+    this.el.lbEmpty?.classList.toggle('hidden', rows.length > 0);
+    this.el.lbTbody.innerHTML = rows
+      .map((entry) => {
+        const tag = entry.isBenchmark
+          ? `<span class="lb-tag par">${t('lb.tagBenchmark')}</span>`
+          : entry.isLatest
+            ? `<span class="lb-tag latest">${t('lb.tagNew')}</span>`
+            : `<span class="lb-tag you">${t('lb.tagYou')}</span>`;
+        const rowCls = [
+          entry.rank === 1 ? 'top-1' : entry.rank <= 3 ? 'top-3' : '',
+          entry.isBenchmark ? 'is-par' : 'is-personal',
+          entry.isLatest ? 'is-latest' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const gradeCls = entry.grade.startsWith('S') ? 'grade-s' : entry.grade === 'A' ? 'grade-a' : 'grade-b';
+        return `<tr class="${rowCls}">
+          <td class="lb-col-rank">#${entry.rank}</td>
+          <td class="lb-col-op"><span class="lb-op-name">${escapeHtml(entry.callsign)}</span>${tag}</td>
+          <td class="lb-col-grade"><span class="lb-grade-pill ${gradeCls}">${escapeHtml(entry.grade)}</span></td>
+          <td class="lb-col-num">${entry.score.toLocaleString('en-US')}</td>
+          <td class="lb-col-num">${formatMissionClock(entry.elapsedTime)}</td>
+          <td class="lb-col-num">${entry.accuracyPercent}%</td>
+        </tr>`;
+      })
+      .join('');
+  }
+
   showScreen(name) {
+    this._activeScreen = name;
     const map = {
       menu: this.el.menu,
       pause: this.el.pause,
       settings: this.el.settings,
       controls: this.el.controls,
+      leaderboard: this.el.leaderboard,
       result: this.el.result,
     };
     for (const [k, node] of Object.entries(map)) {
-      node.classList.toggle('hidden', k !== name);
+      if (node) node.classList.toggle('hidden', k !== name);
     }
     this.el.hud.classList.toggle('hidden', name !== 'playing');
   }
 
-  _renderResultPayload({ victory, elapsedTime, kills, accuracyPercent, shotsFired, shotsHit, remainingHp = 100 }) {
+  _renderResultPayload({ victory, elapsedTime, kills, accuracyPercent, shotsFired, shotsHit, remainingHp = 100, leaderboardResult = null }) {
     const fShots = Number.isFinite(shotsFired) ? shotsFired : accuracyPercent > 0 ? 100 : 0;
     const hShots = Number.isFinite(shotsHit) ? shotsHit : accuracyPercent > 0 ? Math.round(accuracyPercent) : 0;
     const stats = formatMissionDebriefStats(elapsedTime, fShots, hShots, kills);
@@ -1134,12 +1476,30 @@ export class HudManager {
     this.el.resultBadge.className = `result-badge ${victory ? 'victory' : 'defeat'}`;
 
     if (victory) {
-      const grade = remainingHp >= 70 && elapsedTime <= 210 ? 'S' : stats.grade === 'S' && remainingHp < 40 ? 'A' : stats.grade;
+      const grade = leaderboardResult?.grade || (remainingHp >= 70 && elapsedTime <= 210 ? 'S' : stats.grade === 'S' && remainingHp < 40 ? 'A' : stats.grade);
       this.el.resultGrade.textContent = grade;
       this.el.resultGrade.className = 'result-grade';
     } else {
       this.el.resultGrade.textContent = 'KIA';
       this.el.resultGrade.className = 'result-grade defeat';
+    }
+
+    if (this.el.lbResultStrip) {
+      const showStrip = Boolean(victory && leaderboardResult?.recorded);
+      this.el.lbResultStrip.classList.toggle('hidden', !showStrip);
+      if (showStrip) {
+        if (this.el.resultScoreVal) {
+          this.el.resultScoreVal.textContent = leaderboardResult.score.toLocaleString('en-US');
+        }
+        if (this.el.resultRankBadge) {
+          this.el.resultRankBadge.textContent = t('result.rankLabel', { rank: leaderboardResult.rankAll || 1 });
+        }
+        this.el.resultPbBadge?.classList.toggle('hidden', !leaderboardResult.isNewPersonalBest);
+        this.el.resultFastBadge?.classList.toggle('hidden', !leaderboardResult.isFastestClear);
+        if (this.el.resultCallsignInput) {
+          this.el.resultCallsignInput.value = leaderboardResult.entry?.callsign || this.leaderboard.getCallsign();
+        }
+      }
     }
     if (this.el.debriefStatsGrid) {
       this.el.debriefStatsGrid.classList.toggle('is-victory', Boolean(victory));

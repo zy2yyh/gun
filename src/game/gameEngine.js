@@ -35,6 +35,7 @@ import { GameRenderer } from '../render/renderer.js';
 import { computeSuppressorRainSteamIntensity } from '../render/weaponViewmodel.js';
 import { AudioSystem } from '../audio/audioSystem.js';
 import { HudManager } from '../ui/hud.js';
+import { createLeaderboardStore, parseLeaderboardApiUrl } from './leaderboard.js';
 
 const SETTINGS_STORAGE_KEY = 'gun_m1_settings_v1';
 
@@ -123,7 +124,10 @@ export class GameEngine {
     this.enemies = [];
     this._initEnemies();
 
-    // 5. Audio + HUD + Input
+    // 5. Leaderboard + Audio + HUD + Input
+    const lbApiUrl = typeof window !== 'undefined' ? parseLeaderboardApiUrl(window.location?.search) : null;
+    this.leaderboard = createLeaderboardStore({ apiUrl: lbApiUrl });
+
     this.hud = new HudManager(
       this.uiRoot,
       {
@@ -135,7 +139,8 @@ export class GameEngine {
         onUiHover: () => this.audio?.playUiHover(),
         onUiClick: () => this.audio?.playUiClick(),
       },
-      this.settings
+      this.settings,
+      this.leaderboard
     );
 
     this.audio = new AudioSystem((cueText, isWarn) => {
@@ -386,6 +391,9 @@ export class GameEngine {
   }
 
   _handlePauseRequest() {
+    if (this.hud?.handleEscape?.()) {
+      return;
+    }
     if (this.phase === 'playing') {
       this.pause();
     }
@@ -922,14 +930,23 @@ export class GameEngine {
     this.input.exitPointerLock();
     this.audio.stopWinchLoop();
     this.loop.setPaused(true);
+    const accuracyPercent = this.weapon.getAccuracyPercent();
+    const lbResult = this.leaderboard.recordRun({
+      victory,
+      elapsedTime: this.mission.elapsedTime,
+      kills: this.weapon.kills,
+      accuracyPercent,
+      remainingHp: this.player.hp,
+    });
     this.hud.showResult({
       victory,
       elapsedTime: this.mission.elapsedTime,
       kills: this.weapon.kills,
-      accuracyPercent: this.weapon.getAccuracyPercent(),
+      accuracyPercent,
       shotsFired: this.weapon.shotsFired,
       shotsHit: this.weapon.shotsHit,
       remainingHp: this.player.hp,
+      leaderboardResult: lbResult,
     });
   }
 
