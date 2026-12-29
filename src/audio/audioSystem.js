@@ -2423,8 +2423,12 @@ export class AudioSystem {
   playReloadComplete() {
     this.onVisualCue(t('cue.reloadDone'), false);
     this._beep(640, 0.055, 0.11, 'triangle');
-    const t = setTimeout(() => this._beep(860, 0.05, 0.09, 'triangle'), 70);
-    this._reloadTimers.push(t);
+    const timerId = setTimeout(() => {
+      this._beep(860, 0.05, 0.09, 'triangle');
+      const idx = this._reloadTimers.indexOf(timerId);
+      if (idx !== -1) this._reloadTimers.splice(idx, 1);
+    }, 70);
+    this._reloadTimers.push(timerId);
   }
 
   playGlassShatter(mode = 'shatter') {

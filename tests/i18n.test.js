@@ -133,12 +133,29 @@ test('i18n live language switching updates MissionSystem, HUD helpers, AudioSyst
     const cues = [];
     const audio = new AudioSystem((txt) => cues.push(txt));
     audio.playEmptyClick();
+    audio.playReloadComplete();
     audio.playBreakerSwitch('A');
     audio.playDoorUnlock();
-    assert.equal(cues.length, 3);
+    audio.playPlayerHit();
+    audio.playPaHornDestroy();
+    audio.playRecorderPickup();
+    audio.playWinchStart();
+    audio.playVictory();
+    audio.playDefeat();
+    audio.resetLoops();
+    assert.equal(cues.length, 10);
     for (const c of cues) {
       assert.equal(CJK_RE.test(c), false, `English audio cue leaked CJK: ${c}`);
     }
+
+    // Smoke-test every AudioSystem.prototype.play* method to prevent TDZ/shadowing regressions
+    for (const methodName of Object.getOwnPropertyNames(AudioSystem.prototype)) {
+      if (!methodName.startsWith('play')) continue;
+      assert.doesNotThrow(() => {
+        audio[methodName]('A', false, false);
+      }, `AudioSystem.${methodName}() must not throw`);
+    }
+    audio.resetLoops();
 
     // Toggle back to Chinese and verify exact restoration
     assert.equal(toggleLang(), 'zh');
