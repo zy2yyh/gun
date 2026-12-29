@@ -19,10 +19,10 @@ export const WARNING_TAPE_PLACEMENTS = [
   { id: 'tape_zone_a', pos: [-49.65, 5.15, 16.5], rotY: 1.52, w: 3.1, h: 0.14 },
   // Warning tape fluttering near Control Room west flank
   { id: 'tape_ctrl_west', pos: [-11.8, 5.05, -6.2], rotY: -0.25, w: 3.0, h: 0.14 },
-  // Warning tape near Zone B entrance
-  { id: 'tape_zone_b', pos: [35.4, 1.35, 11.8], rotY: 1.1, w: 3.2, h: 0.14 },
-  // Torn yellow-stripe safety ribbon near Dam Crest west cover
-  { id: 'tape_dam_west', pos: [-16.6, 11.1, -43.0], rotY: 0.18, w: 2.4, h: 0.13 },
+  // Warning tape near Zone B entrance (strictly clear of zone_b_wall_s2 Z=12.6..13.6)
+  { id: 'tape_zone_b', pos: [35.85, 1.35, 10.95], rotY: 1.1, w: 3.0, h: 0.14 },
+  // Torn yellow-stripe safety ribbon west of Dam Crest west cover (strictly clear of dam_cover_w X=-16.8..-13.2)
+  { id: 'tape_dam_west', pos: [-18.35, 11.1, -43.0], rotY: 0.18, w: 2.4, h: 0.13 },
 ];
 
 // Cohesive ~18s slow storm-wind gust breathing vector shared across rain streaks, canyon mist, cables, and warning tape!
@@ -188,11 +188,13 @@ export function isPositionInPumpHouse(pos) {
 
 export function isPositionIndoors(pos) {
   if (!pos) return false;
-  const inTunnel = pos.x > -7.2 && pos.x < 7.2 && pos.z > 45.2 && pos.z < 54.0 && pos.y < 4.5;
+  const inTunnel = pos.x > -7.2 && pos.x < 7.2 && pos.z >= 45.0 && pos.z < 54.0 && pos.y < 4.5;
   const inControl = isPositionInControlRoom(pos);
   const inPumpRoof = pos.x > 35.0 && pos.x < 58.6 && pos.z > -1.4 && pos.z < 12.4 && pos.y < 6.8;
-  const inCableCar = pos.x > -2.5 && pos.x < 2.5 && pos.z > -50.0 && pos.z < -45.3 && pos.y >= 9.6;
-  return inTunnel || inControl || inPumpRoof || inCableCar;
+  const inCorridorWest = pos.x > -32.2 && pos.x < -14.0 && pos.z > 2.3 && pos.z < 12.0 && pos.y >= 3.5 && pos.y < 7.2;
+  const inCorridorEast = pos.x > 14.0 && pos.x < 32.2 && pos.z > 2.3 && pos.z < 12.0 && pos.y >= -0.5 && pos.y < 4.2;
+  const inCableCar = pos.x > -2.5 && pos.x < 2.5 && pos.z > -50.0 && pos.z < -45.3 && pos.y >= 9.6 && pos.y < 13.4;
+  return inTunnel || inControl || inPumpRoof || inCorridorWest || inCorridorEast || inCableCar;
 }
 
 export function createLivingWorldSystems(root, handles, hazardTex) {
@@ -352,9 +354,10 @@ export function createLivingWorldSystems(root, handles, hazardTex) {
       }
     `,
   });
+  // Hanging cleanly along Zone A west security fence frame (zero clipping into transformer_a2!)
   const tarp = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.65, 10, 6), tarpMat);
-  tarp.position.set(-40.2, 5.15, 11.4);
-  tarp.rotation.y = Math.PI * 0.32;
+  tarp.position.set(-56.26, 5.25, 11.8);
+  tarp.rotation.y = Math.PI * 0.5;
   dynamicGroup.add(tarp);
 
   // -------------------------------------------------------------------------
@@ -420,7 +423,8 @@ export function createLivingWorldSystems(root, handles, hazardTex) {
   // -------------------------------------------------------------------------
   const steamVents = [
     { x: 46.8, y: 2.35, z: 7.4, dx: -0.4, dy: 1.6, dz: 0.2, powerB: 1.0 },
-    { x: -16.5, y: 5.5, z: 8.6, dx: 0.2, dy: -0.7, dz: -0.9, powerB: 0.0 },
+    // Seated cleanly below low_ceiling_pipe_duct (minY=5.42) flange so vapor vents out into corridor, not inside duct!
+    { x: -16.5, y: 5.36, z: 8.15, dx: 0.2, dy: -0.7, dz: -0.9, powerB: 0.0 },
   ];
   const steamCount = 24;
   const steamPos = new Float32Array(steamCount * 3);

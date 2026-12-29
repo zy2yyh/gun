@@ -277,7 +277,76 @@ export function computeDeathFallImpulse(hitDir, enemyYaw = 0, part = 'torso') {
     fallPitch: Number(fallPitch.toFixed(4)),
     fallRoll: Number(fallRoll.toFixed(4)),
     fallYawTwist: Number(fallYawTwist.toFixed(4)),
+    fallYawOffset: 0,
     poolOffsetLocal,
+  };
+}
+
+// Wall-aware death fall solver: probes nearby movement colliders along the natural ballistic fall
+// trajectory (~1.72m body reach) and twists the fall arc into the clearest open horizontal sector
+// so fallen corpses NEVER clip halfway through concrete walls or cover barriers!
+export function computeWallSafeDeathFall(position, hitDir, enemyYaw = 0, part = 'torso', collisionWorld = null) {
+  const baseFall = computeDeathFallImpulse(hitDir, enemyYaw, part);
+  if (!collisionWorld || !position) return baseFall;
+
+  const bodyLen = 1.72;
+  const probeY = position.y + 0.45;
+
+  const measureClearance = (dx, dz) => {
+    const origin = { x: position.x, y: probeY, z: position.z };
+    const hit = collisionWorld.raycast(origin, { x: dx, y: 0, z: dz }, bodyLen + 0.25, 'movement');
+    return hit ? hit.distance : bodyLen + 0.25;
+  };
+
+  const dirForYawOffset = (yawOff, fallsForward) => {
+    const yTot = enemyYaw + yawOff;
+    const sign = fallsForward ? 1 : -1;
+    return { x: Math.sin(yTot) * sign, z: Math.cos(yTot) * sign };
+  };
+
+  const rawDir = dirForYawOffset(0, baseFall.fallsForward);
+  const rawClear = measureClearance(rawDir.x, rawDir.z);
+  if (rawClear >= bodyLen) {
+    return baseFall;
+  }
+
+  const candidates = [
+    { yawOff: 0, flip: true },
+    { yawOff: Math.PI * 0.35, flip: false },
+    { yawOff: -Math.PI * 0.35, flip: false },
+    { yawOff: Math.PI * 0.52, flip: false },
+    { yawOff: -Math.PI * 0.52, flip: false },
+    { yawOff: Math.PI * 0.72, flip: false },
+    { yawOff: -Math.PI * 0.72, flip: false },
+    { yawOff: Math.PI * 0.35, flip: true },
+    { yawOff: -Math.PI * 0.35, flip: true },
+    { yawOff: Math.PI, flip: false },
+  ];
+
+  let best = { yawOff: 0, flip: false, clear: rawClear };
+  for (const c of candidates) {
+    const ff = c.flip ? !baseFall.fallsForward : baseFall.fallsForward;
+    const d = dirForYawOffset(c.yawOff, ff);
+    const clr = measureClearance(d.x, d.z);
+    if (clr > best.clear + 0.05) {
+      best = { ...c, clear: clr };
+      if (clr >= bodyLen) break;
+    }
+  }
+
+  const finalForward = best.flip ? !baseFall.fallsForward : baseFall.fallsForward;
+  const finalPitch = finalForward ? Math.abs(baseFall.fallPitch) : -Math.abs(baseFall.fallPitch);
+  return {
+    ...baseFall,
+    fallsForward: finalForward,
+    fallPitch: Number(finalPitch.toFixed(4)),
+    fallYawOffset: Number(best.yawOff.toFixed(4)),
+    poolOffsetLocal: {
+      x: best.flip ? -baseFall.poolOffsetLocal.x : baseFall.poolOffsetLocal.x,
+      z: Number((finalForward ? 0.64 : -0.64).toFixed(3)),
+    },
+    wallAdjusted: true,
+    fallClearance: Number(best.clear.toFixed(3)),
   };
 }
 
@@ -427,7 +496,7 @@ export class EnemyAgent {
     return this.takeDamage(amount, attackerPos, hitDir, part);
   }
 
-  takeDamage(amount, attackerPos = null, hitDir = null, part = 'torso') {
+  takeDamage(amount, attackerPos = null, hitDir = null, part = 'torso', collisionWorld = null) {
     if (!this.isAlive() || amount <= 0) {
       return { killed: false, damaged: false };
     }
@@ -450,7 +519,9 @@ export class EnemyAgent {
           z: this.position.z - attackerPos.z,
         };
       }
-      this.deathFall = computeDeathFallImpulse(impulseDir, this.yaw, part);
+      this.deathFall = collisionWorld
+        ? computeWallSafeDeathFall(this.position, impulseDir, this.yaw, part, collisionWorld)
+        : computeDeathFallImpulse(impulseDir, this.yaw, part);
       return { killed: true, damaged: true };
     }
 
@@ -798,6 +869,9 @@ export class EnemyAgent {
         ? wallHit.point
         : { x: origin.x + dx * endDist, y: origin.y + dy * endDist, z: origin.z + dz * endDist },
       hitPlayer: false,
+      hitNormal: wallHit ? wallHit.normal : null,
+      hitCollider: wallHit ? wallHit.collider : null,
+      hitSurface: wallHit ? wallHit.surface : 'concrete',
       damage: 0,
       attackerPos: { ...this.position },
     };

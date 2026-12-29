@@ -270,9 +270,187 @@ export class CollisionWorld {
         result.grounded = true;
         result.groundY = this.bounds.minY;
       }
+
+      // 3. Post-vertical horizontal separation guard: after ramp snap or step-up, ensure the capsule
+      // never embeds into an overhanging wall/corner at the new elevation!
+      for (let i = 0; i < this.aabbs.length; i += 1) {
+        const b = this.aabbs[i];
+        if (!b.active || !b.blocksMovement) continue;
+        if (pos.y + height <= b.minY + 0.01 || pos.y >= b.maxY - 0.01) continue;
+        const cx = Math.max(b.minX, Math.min(pos.x, b.maxX));
+        const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < radius * radius) {
+          if (distSq > 1e-8) {
+            const dist = Math.sqrt(distSq);
+            const push = radius - dist;
+            pos.x += (dx / dist) * push;
+            pos.z += (dz / dist) * push;
+          } else {
+            const penLeft = Math.abs(pos.x - b.minX);
+            const penRight = Math.abs(b.maxX - pos.x);
+            const penNear = Math.abs(pos.z - b.minZ);
+            const penFar = Math.abs(b.maxZ - pos.z);
+            const minPen = Math.min(penLeft, penRight, penNear, penFar);
+            if (minPen === penLeft) pos.x = b.minX - radius;
+            else if (minPen === penRight) pos.x = b.maxX + radius;
+            else if (minPen === penNear) pos.z = b.minZ - radius;
+            else pos.z = b.maxZ + radius;
+          }
+          result.hitWall = true;
+        }
+      }
     }
 
     return result;
+  }
+
+  // Resolves a camera eye position against active movement colliders (walls, doors, low ceilings/pipes)
+  // with a spherical clearance radius so near-plane frustum corners NEVER clip through solid geometry!
+  resolveCameraPosition(basePos, targetPos, clearance = 0.18) {
+    const out = {
+      x: targetPos.x,
+      y: targetPos.y,
+      z: targetPos.z,
+    };
+    const r = Math.max(0.06, clearance);
+
+    // 1. If horizontal offset from capsule center (camera bob) crosses a solid surface, pull back cleanly
+    if (basePos) {
+      const dx = out.x - basePos.x;
+      const dy = out.y - basePos.y;
+      const dz = out.z - basePos.z;
+      const segLen = Math.hypot(dx, dy, dz);
+      if (segLen > 1e-4) {
+        const hit = this.raycast(
+          basePos,
+          { x: dx / segLen, y: dy / segLen, z: dz / segLen },
+          segLen + r,
+          'movement'
+        );
+        if (hit && hit.distance < segLen + r) {
+          const safeDist = Math.max(0, hit.distance - r);
+          const frac = safeDist / segLen;
+          out.x = basePos.x + dx * Math.min(1, frac);
+          out.y = basePos.y + dy * Math.min(1, frac);
+          out.z = basePos.z + dz * Math.min(1, frac);
+        }
+      }
+    }
+
+    // 2. Clamp ceiling clearance strictly below overhead ceilings/pipes (e.g. low_ceiling_pipe_duct)
+    const ceilOrigin = basePos ? { x: out.x, y: Math.min(basePos.y, out.y) - 0.15, z: out.z } : { x: out.x, y: out.y - 0.15, z: out.z };
+    const ceilHit = this.raycast(ceilOrigin, { x: 0, y: 1, z: 0 }, 0.15 + r + 0.35, 'movement');
+    if (ceilHit && out.y > ceilHit.point.y - r) {
+      out.y = ceilHit.point.y - r;
+    }
+
+    // 3. Push camera sphere horizontally clear of any nearby walls/corners/door jambs
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (let i = 0; i < this.aabbs.length; i += 1) {
+        const b = this.aabbs[i];
+        if (!b.active || !b.blocksMovement) continue;
+        if (out.y + r <= b.minY || out.y - r >= b.maxY) continue;
+        const cx = Math.max(b.minX, Math.min(out.x, b.maxX));
+        const cy = Math.max(b.minY, Math.min(out.y, b.maxY));
+        const cz = Math.max(b.minZ, Math.min(out.z, b.maxZ));
+        const vx = out.x - cx;
+        const vy = out.y - cy;
+        const vz = out.z - cz;
+        const dSq = vx * vx + vy * vy + vz * vz;
+        if (dSq >= r * r) continue;
+        if (dSq > 1e-8) {
+          const d = Math.sqrt(dSq);
+          const push = r - d;
+          out.x += (vx / d) * push;
+          out.y += (vy / d) * push;
+          out.z += (vz / d) * push;
+        } else {
+          // Inside box edge: push out along nearest face
+          const pL = Math.abs(out.x - b.minX);
+          const pR = Math.abs(b.maxX - out.x);
+          const pB = Math.abs(out.y - b.minY);
+          const pT = Math.abs(b.maxY - out.y);
+          const pN = Math.abs(out.z - b.minZ);
+          const pF = Math.abs(b.maxZ - out.z);
+          const m = Math.min(pL, pR, pB, pT, pN, pF);
+          if (m === pL) out.x = b.minX - r;
+          else if (m === pR) out.x = b.maxX + r;
+          else if (m === pB) out.y = b.minY - r;
+          else if (m === pT) out.y = b.maxY + r;
+          else if (m === pN) out.z = b.minZ - r;
+          else out.z = b.maxZ + r;
+        }
+      }
+    }
+
+    return out;
+  }
+
+  // Returns exact top elevation of the highest solid floor or ramp directly below a world point.
+  getFloorHeightBelow(point, maxDrop = 18.0) {
+    if (!point) return 0;
+    const hit = this.raycast(
+      { x: point.x, y: point.y + 0.08, z: point.z },
+      { x: 0, y: -1, z: 0 },
+      maxDrop + 0.08,
+      'movement'
+    );
+    return hit ? hit.point.y : this.bounds.minY;
+  }
+
+  // Validates & clamps a floor decal (e.g. blood pool/splatter) so it never hangs over a cliff/spillway
+  // or embeds inside a solid wall/cover box!
+  clampFloorDecalPosition(point, radius = 0.24, maxStepDrop = 0.35) {
+    if (!point) return null;
+    const out = { x: point.x, y: point.y, z: point.z };
+    // Push out of any non-floor movement box at floor level
+    for (let i = 0; i < this.aabbs.length; i += 1) {
+      const b = this.aabbs[i];
+      if (!b.active || !b.blocksMovement || b.tag === 'floor') continue;
+      if (out.y + 0.35 <= b.minY || out.y >= b.maxY) continue;
+      const cx = Math.max(b.minX, Math.min(out.x, b.maxX));
+      const cz = Math.max(b.minZ, Math.min(out.z, b.maxZ));
+      const dx = out.x - cx;
+      const dz = out.z - cz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < radius * radius) {
+        if (dSq > 1e-8) {
+          const d = Math.sqrt(dSq);
+          const push = radius - d + 0.01;
+          out.x += (dx / d) * push;
+          out.z += (dz / d) * push;
+        } else {
+          const pL = Math.abs(out.x - b.minX);
+          const pR = Math.abs(b.maxX - out.x);
+          const pN = Math.abs(out.z - b.minZ);
+          const pF = Math.abs(b.maxZ - out.z);
+          const m = Math.min(pL, pR, pN, pF);
+          if (m === pL) out.x = b.minX - radius - 0.01;
+          else if (m === pR) out.x = b.maxX + radius + 0.01;
+          else if (m === pN) out.z = b.minZ - radius - 0.01;
+          else out.z = b.maxZ + radius + 0.01;
+        }
+      }
+    }
+
+    // Verify solid floor exists beneath center AND all 4 cardinal perimeter edges (prevents mid-air overhang!)
+    const baseFloor = this.getFloorHeightBelow({ x: out.x, y: out.y + 0.25, z: out.z }, maxStepDrop + 0.4);
+    if (Math.abs(baseFloor - out.y) > maxStepDrop) return null;
+    for (const [ox, oz] of [[radius, 0], [-radius, 0], [0, radius], [0, -radius]]) {
+      const edgeFloor = this.getFloorHeightBelow({ x: out.x + ox, y: baseFloor + 0.25, z: out.z + oz }, maxStepDrop + 0.3);
+      if (Math.abs(edgeFloor - baseFloor) > maxStepDrop) {
+        // Pull inward away from drop-off edge
+        out.x -= ox * 0.85;
+        out.z -= oz * 0.85;
+      }
+    }
+    const finalFloor = this.getFloorHeightBelow({ x: out.x, y: baseFloor + 0.25, z: out.z }, maxStepDrop + 0.3);
+    if (Math.abs(finalFloor - baseFloor) > maxStepDrop) return null;
+    out.y = finalFloor + 0.022;
+    return out;
   }
 
   // Exact raycast against active static AABBs and wedge ramps.
@@ -464,6 +642,53 @@ export function rayIntersectAABB(ox, oy, oz, dx, dy, dz, box, maxDist) {
 
   if (tmin < 0 || tmin > maxDist) return null;
   return { distance: tmin, normal: { x: nx, y: ny, z: nz } };
+}
+
+// Clamps a surface decal center inside its hit AABB collider's tangent face bounds and computes
+// a safe scale multiplier (<= 1.0) so decals NEVER overhang floating past wall corners or cover edges!
+export function clampDecalToColliderFace(point, normal, collider, halfExtent = 0.095) {
+  if (!point || !normal || !collider || !Number.isFinite(collider.minX)) {
+    return { point: { ...point }, scaleFactor: 1.0 };
+  }
+  const out = { x: point.x, y: point.y, z: point.z };
+  const margin = Math.max(0.01, halfExtent);
+  let scaleFactor = 1.0;
+
+  const clampAxis = (val, minV, maxV) => {
+    const span = maxV - minV;
+    if (span <= 1e-4) return val;
+    if (span < margin * 2) {
+      scaleFactor = Math.min(scaleFactor, Math.max(0.28, (span * 0.46) / margin));
+      return (minV + maxV) * 0.5;
+    }
+    return Math.max(minV + margin, Math.min(maxV - margin, val));
+  };
+
+  const ax = Math.abs(normal.x);
+  const ay = Math.abs(normal.y);
+  const az = Math.abs(normal.z);
+  if (ax >= ay && ax >= az) {
+    // Hit +/-X face -> clamp Y and Z
+    if (Number.isFinite(collider.minY) && Number.isFinite(collider.maxY)) {
+      out.y = clampAxis(out.y, collider.minY, collider.maxY);
+    }
+    if (Number.isFinite(collider.minZ) && Number.isFinite(collider.maxZ)) {
+      out.z = clampAxis(out.z, collider.minZ, collider.maxZ);
+    }
+  } else if (ay >= ax && ay >= az) {
+    // Hit +/-Y face -> clamp X and Z
+    out.x = clampAxis(out.x, collider.minX, collider.maxX);
+    if (Number.isFinite(collider.minZ) && Number.isFinite(collider.maxZ)) {
+      out.z = clampAxis(out.z, collider.minZ, collider.maxZ);
+    }
+  } else {
+    // Hit +/-Z face -> clamp X and Y
+    out.x = clampAxis(out.x, collider.minX, collider.maxX);
+    if (Number.isFinite(collider.minY) && Number.isFinite(collider.maxY)) {
+      out.y = clampAxis(out.y, collider.minY, collider.maxY);
+    }
+  }
+  return { point: out, scaleFactor };
 }
 
 function rayIntersectRamp(ox, oy, oz, dx, dy, dz, ramp, maxDist) {

@@ -18,6 +18,7 @@ import {
   computeStormLightning,
 } from './weatherFx.js';
 import { getWindGust } from '../level/livingWorld.js';
+import { clampDecalToColliderFace } from '../physics/collision.js';
 import { WeaponViewmodel } from './weaponViewmodel.js';
 import { PlanarReflectionPass } from './planarReflection.js';
 import { CinemaPostProcess } from './postProcess.js';
@@ -27,6 +28,22 @@ export class WebGL2UnavailableError extends Error {
     super(message);
     this.name = 'WebGL2UnavailableError';
   }
+}
+
+// Pure deterministic anti-clipping solver for player weapon-mounted flashlight SpotLight & volumetric beam cone:
+// Pulls light origin behind wall clearance & shortens cone length so beams NEVER poke through walls/doors!
+export function computeClampedFlashlightPose(targetDist = 18.0, beamBaseLen = 8.4) {
+  const safeDist = Math.max(0.14, Number.isFinite(Number(targetDist)) ? Number(targetDist) : 18.0);
+  const spotDist = Math.min(0.36, Math.max(0.06, safeDist - 0.12));
+  const beamStartDist = Math.min(0.48, Math.max(0.08, safeDist - 0.14));
+  const availLen = Math.max(0, safeDist - beamStartDist - 0.06);
+  const beamScaleZ = availLen > 0.05 ? Math.min(1.0, availLen / Math.max(0.1, beamBaseLen)) : 0;
+  return {
+    spotZ: -Number(spotDist.toFixed(4)),
+    beamStartZ: -Number(beamStartDist.toFixed(4)),
+    beamScaleZ: Number(beamScaleZ.toFixed(4)),
+    beamVisible: beamScaleZ > 0.01,
+  };
 }
 
 export class GameRenderer {
@@ -70,7 +87,7 @@ export class GameRenderer {
     this.camera = new THREE.PerspectiveCamera(
       GAME_CONFIG.player.baseFov,
       window.innerWidth / Math.max(1, window.innerHeight),
-      0.08,
+      0.05,
       480
     );
     this.camera.rotation.order = 'YXZ';
@@ -623,7 +640,7 @@ export class GameRenderer {
   // - glass: glittering spinning glass shards + spiderweb shatter crack decal
   // - water: vertical water spray plume + droplets + concentric surface splash rings
   // - concrete: tumbling concrete debris chips + billowing dust cloud + crater decal
-  spawnImpact(point, normal, isEnemyHit = false, surface = 'concrete', floorY = -10) {
+  spawnImpact(point, normal, isEnemyHit = false, surface = 'concrete', floorY = -10, collider = null) {
     const matType = isEnemyHit ? 'enemy' : surface || 'concrete';
     const nx = normal ? normal.x : 0;
     const ny = normal ? normal.y : 1;
@@ -946,49 +963,59 @@ export class GameRenderer {
       return;
     }
 
-    // Spiderweb glass-crack decal for glass windows!
+    // Spiderweb glass-crack decal for glass windows (clamped inside pane bounds -> zero edge overhang!)
     if (matType === 'glass' && normal) {
       const decal = this.glassDecals[this._nextGlassDecalIndex];
       this._nextGlassDecalIndex = (this._nextGlassDecalIndex + 1) % this.glassDecals.length;
-      decal.position.set(point.x + nx * 0.018, point.y + ny * 0.018, point.z + nz * 0.018);
-      decal.lookAt(point.x + nx * 2, point.y + ny * 2, point.z + nz * 2);
+      const clamped = clampDecalToColliderFace(point, normal, collider, 0.16);
+      const dp = clamped.point;
+      decal.position.set(dp.x + nx * 0.018, dp.y + ny * 0.018, dp.z + nz * 0.018);
+      decal.lookAt(dp.x + nx * 2, dp.y + ny * 2, dp.z + nz * 2);
       decal.rotateZ(Math.random() * Math.PI * 2);
+      decal.scale.setScalar(clamped.scaleFactor);
       decal.visible = true;
       return;
     }
 
     // Scorched bullet-hole crater/dent decal on static concrete/metal/electric/wood surfaces
+    // (clamped strictly inside hit collider face bounds -> zero floating corners!)
     if (!isEnemyHit && normal) {
       const decal = this.bulletDecals[this._nextDecalIndex];
       this._nextDecalIndex = (this._nextDecalIndex + 1) % this.bulletDecals.length;
-      decal.position.set(point.x + nx * 0.015, point.y + ny * 0.015, point.z + nz * 0.015);
-      decal.lookAt(point.x + nx * 2, point.y + ny * 2, point.z + nz * 2);
+      const baseScale =
+        matType === 'metal' || matType === 'metal_enclosure' || matType === 'electric' ? 0.72 : 1.0;
+      const clamped = clampDecalToColliderFace(point, normal, collider, 0.095 * baseScale);
+      const dp = clamped.point;
+      decal.position.set(dp.x + nx * 0.015, dp.y + ny * 0.015, dp.z + nz * 0.015);
+      decal.lookAt(dp.x + nx * 2, dp.y + ny * 2, dp.z + nz * 2);
       decal.rotateZ(Math.random() * Math.PI * 2);
-      decal.scale.setScalar(
-        matType === 'metal' || matType === 'metal_enclosure' || matType === 'electric' ? 0.72 : 1.0
-      );
+      decal.scale.setScalar(baseScale * clamped.scaleFactor);
       decal.visible = true;
     }
   }
 
-  // Projects a realistic glossy crimson arterial blood splatter onto concrete walls or floors!
-  spawnBloodSplatter(point, normal, scale = 1.0) {
+  // Projects a realistic glossy crimson arterial blood splatter onto concrete walls or floors
+  // (clamped inside surface face bounds -> zero floating blood hanging past wall corners!)
+  spawnBloodSplatter(point, normal, scale = 1.0, collider = null) {
     if (!normal || this.bloodDecals.length === 0) return;
     const decal = this.bloodDecals[this._nextBloodDecalIndex];
     this._nextBloodDecalIndex = (this._nextBloodDecalIndex + 1) % this.bloodDecals.length;
+    const rawScale = scale * (0.8 + Math.random() * 0.45);
+    const clamped = clampDecalToColliderFace(point, normal, collider, 0.34 * rawScale);
+    const dp = clamped.point;
     decal.position.set(
-      point.x + normal.x * 0.018,
-      point.y + normal.y * 0.018,
-      point.z + normal.z * 0.018
+      dp.x + normal.x * 0.018,
+      dp.y + normal.y * 0.018,
+      dp.z + normal.z * 0.018
     );
-    decal.lookAt(point.x + normal.x * 2, point.y + normal.y * 2, point.z + normal.z * 2);
+    decal.lookAt(dp.x + normal.x * 2, dp.y + normal.y * 2, dp.z + normal.z * 2);
     // Keep wall splatters roughly vertical so gravity drips point DOWN, randomize floor splatters!
     if (Math.abs(normal.y) > 0.7) {
       decal.rotateZ(Math.random() * Math.PI * 2);
     } else {
       decal.rotateZ((Math.random() - 0.5) * 0.35);
     }
-    decal.scale.setScalar(scale * (0.8 + Math.random() * 0.45));
+    decal.scale.setScalar(rawScale * clamped.scaleFactor);
     decal.visible = true;
   }
 
@@ -1043,7 +1070,9 @@ export class GameRenderer {
   setFlashlightState(isOn, isIndoors = false, targetDist = 18.0, dt = 0) {
     const on = Boolean(isOn);
     this._flashlightOn = on;
+    const flPose = computeClampedFlashlightPose(targetDist, 8.4);
     if (this.flashlightSpot) {
+      this.flashlightSpot.position.z = flPose.spotZ;
       if (!on) {
         this._flashlightIntensityCur = 0.0;
         this.flashlightSpot.intensity = 0.0;
@@ -1062,7 +1091,9 @@ export class GameRenderer {
       }
     }
     if (this.flashlightBeamMesh) {
-      this.flashlightBeamMesh.visible = on;
+      this.flashlightBeamMesh.position.z = flPose.beamStartZ;
+      this.flashlightBeamMesh.scale.z = Math.max(0.02, flPose.beamScaleZ);
+      this.flashlightBeamMesh.visible = on && flPose.beamVisible;
     }
     if (this.flashlightBeamMat) {
       this.flashlightBeamMat.uniforms.uOpacity.value = isIndoors ? 0.028 : 0.056;
@@ -1089,7 +1120,9 @@ export class GameRenderer {
     wallProximity = 0,
     isIndoors = false,
     freezeCameraFx = false,
-    elapsedTimeSeconds = null
+    elapsedTimeSeconds = null,
+    collisionWorld = null,
+    forwardWallDist = 18.0
   ) {
     // Update pooled tracers, sparks, bouncing brass casings, smoke wisps & water splash rings
     for (const t of this.tracers) {
@@ -1253,20 +1286,30 @@ export class GameRenderer {
       this.viewmodelCamera.updateProjectionMatrix();
     }
 
-    // First-person eye position with movement bob, restrained strafe micro-roll & damped heavy landing dip
+    // First-person eye position with camera-right movement bob, restrained strafe micro-roll,
+    // damped heavy landing dip, and wall/ceiling near-plane anti-clipping clearance!
     // (completely suppressed when ?freeze=1 determinism is active!)
     const eye = player.getEyePosition();
     const camRoll = freezeCameraFx ? 0 : player.strafeRoll || 0;
     const camDip = freezeCameraFx ? 0 : player.landingDip || 0;
-    this.camera.position.set(
-      eye.x + (freezeCameraFx ? 0 : player.bobOffsetX * 0.6),
-      eye.y + (freezeCameraFx ? 0 : player.bobOffsetY) + camDip,
-      eye.z
-    );
+    const bobRight = freezeCameraFx ? 0 : player.bobOffsetX * 0.6;
+    const rightX = Math.cos(player.yaw);
+    const rightZ = -Math.sin(player.yaw);
+    let camTarget = {
+      x: eye.x + rightX * bobRight,
+      y: eye.y + (freezeCameraFx ? 0 : player.bobOffsetY) + camDip,
+      z: eye.z + rightZ * bobRight,
+    };
+    if (!freezeCameraFx && collisionWorld?.resolveCameraPosition) {
+      camTarget = collisionWorld.resolveCameraPosition(eye, camTarget, 0.18);
+    }
+    this.camera.position.set(camTarget.x, camTarget.y, camTarget.z);
     this.camera.rotation.set(player.pitch + camDip * 0.22, player.yaw, camRoll, 'YXZ');
 
-    // Update sculpted procedural rifle + gloved hands viewmodel + intense world muzzle flash lighting!
+    // Update sculpted procedural rifle + gloved hands viewmodel + wall-clamped world muzzle flash lighting!
     this.weaponView.update(dt, player, weapon, wallProximity, isIndoors, elapsedTimeSeconds, freezeCameraFx);
+    const safeMuzzleLightZ = Math.min(0.78, Math.max(0.10, (Number.isFinite(forwardWallDist) ? forwardWallDist : 18.0) - 0.14));
+    this.worldMuzzleLight.position.z = -safeMuzzleLightZ;
     this.worldMuzzleLight.intensity = weapon.muzzleFlashTimer > 0 ? 24.0 : 0;
   }
 

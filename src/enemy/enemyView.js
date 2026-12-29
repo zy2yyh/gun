@@ -2925,7 +2925,47 @@ export class EnemyView {
     if (this.weaponLightCone) this.weaponLightCone.visible = false;
   }
 
-  sync(timeSeconds = 0, frozen = false) {
+  _clampBodyAboveFloor(groundY, isDead = false) {
+    this.root.updateMatrixWorld(true);
+    let minWorldY = Infinity;
+    if (isDead) {
+      if (!this._clampTmpBox) this._clampTmpBox = new THREE.Box3();
+      const tb = this._clampTmpBox;
+      this.bodyPivot.traverse((o) => {
+        if (!o.isMesh || !o.visible || !o.geometry) return;
+        if (o.material?.transparent || o.material?.isShaderMaterial) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+        if (tb.min.y < minWorldY) minWorldY = tb.min.y;
+      });
+    } else {
+      const tmp = this._tmpDir;
+      const sampleOn = (obj, pts) => {
+        if (!obj) return;
+        for (let i = 0; i < pts.length; i += 1) {
+          const pt = pts[i];
+          tmp.set(pt[0], pt[1], pt[2]).applyMatrix4(obj.matrixWorld);
+          if (tmp.y < minWorldY) minWorldY = tmp.y;
+        }
+      };
+      const bootPts = [
+        [-0.065, -0.476, -0.075],
+        [0.065, -0.476, -0.075],
+        [-0.065, -0.476, 0.194],
+        [0.065, -0.476, 0.194],
+        [0, -0.34, -0.07],
+        [0, 0.0, 0.095],
+      ];
+      sampleOn(this.leftKneePivot, bootPts);
+      sampleOn(this.rightKneePivot, bootPts);
+    }
+    const targetMinY = groundY + 0.002;
+    if (minWorldY < targetMinY) {
+      this.bodyPivot.position.y += targetMinY - minWorldY;
+    }
+  }
+
+  sync(timeSeconds = 0, frozen = false, collisionWorld = null) {
     const dt = this._lastSyncTime > 0 ? Math.max(0, Math.min(0.1, timeSeconds - this._lastSyncTime)) : 0.016;
     this._lastSyncTime = timeSeconds;
     if (typeof this._upperBodyBaseY !== 'number') {
@@ -2987,7 +3027,8 @@ export class EnemyView {
         fallYawTwist: 0.16,
         poolOffsetLocal: { x: -0.08, z: -0.64 },
       };
-      // R05 Pillar 4: Directional ballistic collapse away from lethal shot impulse (backward, forward, or angled laterally!)
+      // R05 Pillar 4 + Wall-Aware Anti-Clipping: Directional ballistic collapse rotated cleanly away from walls & clamped above floor!
+      this.root.rotation.y = a.yaw + ease * (df.fallYawOffset || 0);
       this.bodyPivot.rotation.set(ease * df.fallPitch, ease * df.fallYawTwist * 0.35, ease * df.fallRoll);
       this.bodyPivot.position.set(ease * df.poolOffsetLocal.x * 0.18, ease * (df.fallsForward ? 0.12 : 0.16), 0);
       this.pelvisGroup.position.y = 0.89 - ease * 0.20;
@@ -3013,6 +3054,8 @@ export class EnemyView {
         this.whipAntennaPivot.rotation.set(-0.28 * ease - 0.12, 0, 0.12 + df.fallRoll * 0.4 * ease);
       }
       this._updateArmsIK();
+      // Guarantee fallen legs, torso, helmet & carbine rest flush on top of floor (zero underground sinking!)
+      this._clampBodyAboveFloor(a.position.y, true);
 
       this.muzzleFlash.visible = false;
       if (this.weaponLightCone) {
@@ -3184,19 +3227,36 @@ export class EnemyView {
     }
 
     this._updateArmsIK();
+    // Guarantee alive combat/patrol/brace boots rest flush on concrete (zero 5-10cm ankle sinking!)
+    this._clampBodyAboveFloor(a.position.y, false);
 
     this.muzzleFlash.visible = a.muzzleFlashTimer > 0;
     if (this.muzzleFlash.visible) {
       this.muzzleFlash.rotation.z = Math.random() * Math.PI;
     }
 
-    // R07 Pillar 5: Enemy weapon-mounted flashlight cone turns ON in SEARCH/COMBAT and stays OFF in PATROL!
+    // R07 Pillar 5 + Wall Anti-Clipping: Enemy weapon-mounted flashlight cone clamps cleanly against solid walls!
     if (this.weaponLightCone) {
       const lightInt = computeEnemyLightIntensity(a.state, a.isAlive());
       if (lightInt > 0.001) {
         this._wasLightOn = true;
         this.weaponLightCone.visible = true;
         this._weaponLightMat.uniforms.uOpacity.value = lightInt * 0.145;
+        if (collisionWorld) {
+          this.root.updateMatrixWorld(true);
+          this._tmpX.set(0, 0, 0).applyMatrix4(this.weaponLightCone.matrixWorld);
+          this._tmpZ.set(0, 0, 1).applyMatrix4(this.weaponLightCone.matrixWorld).sub(this._tmpX).normalize();
+          const coneHit = collisionWorld.raycast(
+            { x: this._tmpX.x, y: this._tmpX.y, z: this._tmpX.z },
+            { x: this._tmpZ.x, y: this._tmpZ.y, z: this._tmpZ.z },
+            5.8,
+            'sight'
+          );
+          const clampedLen = coneHit ? Math.max(0.22, coneHit.distance - 0.08) : 5.8;
+          this.weaponLightCone.scale.z = Math.max(0.04, Math.min(1.0, clampedLen / 5.8));
+        } else {
+          this.weaponLightCone.scale.z = 1.0;
+        }
       } else {
         this._wasLightOn = false;
         this.weaponLightCone.visible = false;

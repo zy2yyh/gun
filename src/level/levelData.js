@@ -495,16 +495,18 @@ export function createLevelData() {
   addGuideLine(-44, 3.5, -48.5, 3.5, 4, 0.3);
   addGuideLine(-44, 6.8, -32.0, 6.8, 4, 0.28);
   addGuideLine(-44, -2.5, -32.0, -2.5, 4, 0.28);
-  // Zone B floor lines
-  addGuideLine(44, 12.5, 44, 3.5, 0, 0.3);
-  addGuideLine(44, 3.5, 48.5, 3.5, 0, 0.3);
-  addGuideLine(44, 6.8, 32.0, 6.8, 0, 0.28);
-  addGuideLine(44, -2.5, 32.0, -2.5, 0, 0.28);
-  // Courtyard to Control Room & North Stairs/Ramp
-  addGuideLine(-32, -2.5, 18, -2.5, 4, 0.3);
-  addGuideLine(0, -2.5, 0, -16.5, 4, 0.34);
-  addGuideLine(-24.4, -2.5, -24.4, -22.2, 4, 0.3);
-  addGuideLine(24.4, -8.5, 24.4, -22.2, 4, 0.3);
+  // Zone B floor lines (routed cleanly around pump_b1 X=40.5..44.5, Z=6.5..9.5)
+  addGuideLine(46.2, 12.5, 46.2, 3.5, 0, 0.3);
+  addGuideLine(46.2, 3.5, 48.5, 3.5, 0, 0.3);
+  addGuideLine(40.2, 6.8, 32.0, 6.8, 0, 0.28);
+  addGuideLine(46.2, -2.5, 32.0, -2.5, 0, 0.28);
+  // Courtyard to Control Room & North Stairs/Ramp (routed cleanly around court_cover_c1, court_cover_w2 & ne_terrace_rail)
+  addGuideLine(-32, -2.5, -2.2, -2.5, 4, 0.3);
+  addGuideLine(2.2, -2.5, 18, -2.5, 4, 0.3);
+  addGuideLine(0, -3.0, 0, -9.2, 4, 0.34);
+  addGuideLine(0, -10.5, 0, -16.5, 4, 0.34);
+  addGuideLine(-25.6, -2.5, -25.6, -22.2, 4, 0.3);
+  addGuideLine(24.4, -9.15, 24.4, -22.2, 4, 0.3);
   addGuideLine(14, -12, 24.4, -12, 4, 0.28);
   // Dam crest lines to Cable Car
   addGuideLine(-24.4, -38.0, -24.4, -44.2, 10, 0.3);
@@ -540,8 +542,8 @@ export function createLevelData() {
     { id: 'sign_breaker_A', text: 'A 区供电开关柜', subtext: '长按 E 1.5秒 断电', x: -49.1, y: 7.25, z: 3.5, rotY: Math.PI / 2, width: 3.2, height: 1.3, bg: '#1c2530', fg: '#ffd24c', border: '#f2b705', emissive: true, dynamic: 'breakerA' },
     { id: 'sign_breaker_B', text: 'B 区供电开关柜', subtext: '长按 E 1.5秒 断电', x: 49.1, y: 3.25, z: 3.5, rotY: -Math.PI / 2, width: 3.2, height: 1.3, bg: '#182730', fg: '#6be6ff', border: '#38c8e8', emissive: true, dynamic: 'breakerB' },
 
-    // Corridor & low-ceiling signs
-    { id: 'sign_corridor_a', text: '维修廊道 → B', subtext: '横向通道', x: -31.6, y: 6.7, z: 7.0, rotY: -Math.PI / 2, width: 3.6, height: 1.2, bg: '#14202e', fg: '#eef5ff', border: '#90b4d4', emissive: true },
+    // Corridor & low-ceiling signs (lowered sign_corridor_a 0.25m so top sits 0.15m cleanly below corridor_roof_w!)
+    { id: 'sign_corridor_a', text: '维修廊道 → B', subtext: '横向通道', x: -31.6, y: 6.45, z: 7.0, rotY: -Math.PI / 2, width: 3.6, height: 1.2, bg: '#14202e', fg: '#eef5ff', border: '#90b4d4', emissive: true },
     { id: 'sign_corridor_b', text: '← 维修廊道 A', subtext: '横向通道', x: 31.6, y: 2.7, z: 7.0, rotY: Math.PI / 2, width: 3.6, height: 1.2, bg: '#14202e', fg: '#eef5ff', border: '#90b4d4', emissive: true },
     { id: 'sign_low_pipe', text: '低顶管道 1.4m', subtext: '按 C 蹲姿通过', x: -21.0, y: 6.45, z: 8.12, rotY: Math.PI, width: 3.8, height: 1.2, bg: '#302310', fg: '#ffd266', border: '#f2b705', emissive: true },
 

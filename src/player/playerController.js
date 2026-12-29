@@ -24,11 +24,13 @@ export function detectFootstepSurface(pos) {
     return 'metal';
   }
 
-  // Sheltered dry indoor concrete floors (Tunnel, Control Room, Covered Pump Bay)
-  const inTunnel = x > -7.2 && x < 7.2 && z > 45.2 && z < 54.0 && y < 4.5;
+  // Sheltered dry indoor concrete floors (Tunnel, Control Room, Covered Pump Bay & Covered Corridor Wings)
+  const inTunnel = x > -7.2 && x < 7.2 && z >= 45.0 && z < 54.0 && y < 4.5;
   const inControl = x > -10.2 && x < 10.2 && z > -22.2 && z < -9.8 && y >= 3.5 && y < 8.6;
   const inPumpRoof = x > 35.0 && x < 58.6 && z > -1.4 && z < 12.4 && y < 6.8;
-  if (inTunnel || inControl || inPumpRoof) {
+  const inCorridorWest = x > -32.2 && x < -14.0 && z > 2.3 && z < 12.0 && y >= 3.5 && y < 7.2;
+  const inCorridorEast = x > 14.0 && x < 32.2 && z > 2.3 && z < 12.0 && y >= -0.5 && y < 4.2;
+  if (inTunnel || inControl || inPumpRoof || inCorridorWest || inCorridorEast) {
     return 'concrete';
   }
 

@@ -766,6 +766,82 @@ export function computeBlastDoorUnlockSequence(unlockElapsedSeconds = 0) {
   };
 }
 
+// Pure deterministic anti-Z-fighting visual bounds solver for structural boxes:
+// Eliminates every coplanar overlapping face between adjacent floor slabs, walls & roofs while
+// keeping physics/collision AABBs in levelData.boxes 100% untouched!
+export function computeAntiZFightBoxBounds(boxes, customPropIds = CUSTOM_PROP_IDS) {
+  const result = new Map();
+  const placed = [];
+  const EPS_COPLANAR = 0.004;
+  const INSET = 0.004;
+
+  for (const box of boxes) {
+    if (box.zone === 'cableCar' || customPropIds.has(box.id)) continue;
+    const vb = {
+      id: box.id,
+      tag: box.tag,
+      minX: box.minX,
+      maxX: box.maxX,
+      minY: box.minY,
+      maxY: box.maxY,
+      minZ: box.minZ,
+      maxZ: box.maxZ,
+    };
+
+    // Trim narrow overlapping floor seams flush edge-to-edge when two floors share exact top elevation
+    if (vb.tag === 'floor') {
+      for (const prev of placed) {
+        if (prev.tag !== 'floor') continue;
+        if (Math.abs(prev.maxY - vb.maxY) >= EPS_COPLANAR) continue;
+        const ox = Math.min(prev.maxX, vb.maxX) - Math.max(prev.minX, vb.minX);
+        const oz = Math.min(prev.maxZ, vb.maxZ) - Math.max(prev.minZ, vb.minZ);
+        if (ox <= 0.01 || oz <= 0.01) continue;
+        const spansSameX = prev.minX <= vb.minX + 0.05 && prev.maxX >= vb.maxX - 0.05;
+        const spansSameZ = prev.minZ <= vb.minZ + 0.05 && prev.maxZ >= vb.maxZ - 0.05;
+        if (ox <= 0.6 && ox < oz && !spansSameX) {
+          if (vb.minX < prev.maxX && vb.maxX > prev.maxX) vb.minX = prev.maxX;
+          else if (vb.maxX > prev.minX && vb.minX < prev.minX) vb.maxX = prev.minX;
+        } else if (oz <= 0.6 && oz < ox && !spansSameZ) {
+          if (vb.minZ < prev.maxZ && vb.maxZ > prev.maxZ) vb.minZ = prev.maxZ;
+          else if (vb.maxZ > prev.minZ && vb.minZ < prev.minZ) vb.maxZ = prev.minZ;
+        } else {
+          // Full-width overlap (e.g. tunnel_floor Z=45..54 vs south_plaza Z=34..46):
+          // step secondary floor slab down by 4mm so both keep crisp dry/wet surface transition with zero Z-fighting!
+          vb.maxY -= INSET;
+          vb.minY += INSET;
+        }
+      }
+    }
+
+    // Resolve any remaining coplanar overlapping face against previously placed structural boxes
+    // (multi-pass so cascading 3-box junctions never land on the same shifted plane!)
+    for (let pass = 0; pass < 6; pass += 1) {
+      let changed = false;
+      for (const prev of placed) {
+        const ox = Math.min(prev.maxX, vb.maxX) - Math.max(prev.minX, vb.minX);
+        const oy = Math.min(prev.maxY, vb.maxY) - Math.max(prev.minY, vb.minY);
+        const oz = Math.min(prev.maxZ, vb.maxZ) - Math.max(prev.minZ, vb.minZ);
+        if (ox <= 0.008 || oy <= 0.008 || oz <= 0.008) continue;
+
+        if (Math.abs(prev.minX - vb.minX) < EPS_COPLANAR && vb.maxX - vb.minX > 0.08) { vb.minX += INSET; changed = true; }
+        if (Math.abs(prev.maxX - vb.maxX) < EPS_COPLANAR && vb.maxX - vb.minX > 0.08) { vb.maxX -= INSET; changed = true; }
+        if (Math.abs(prev.minY - vb.minY) < EPS_COPLANAR && vb.maxY - vb.minY > 0.08) { vb.minY += INSET; changed = true; }
+        if (Math.abs(prev.maxY - vb.maxY) < EPS_COPLANAR && vb.maxY - vb.minY > 0.08 && vb.tag !== 'floor') {
+          vb.maxY -= INSET;
+          changed = true;
+        }
+        if (Math.abs(prev.minZ - vb.minZ) < EPS_COPLANAR && vb.maxZ - vb.minZ > 0.08) { vb.minZ += INSET; changed = true; }
+        if (Math.abs(prev.maxZ - vb.maxZ) < EPS_COPLANAR && vb.maxZ - vb.minZ > 0.08) { vb.maxZ -= INSET; changed = true; }
+      }
+      if (!changed) break;
+    }
+
+    placed.push(vb);
+    result.set(box.id, vb);
+  }
+  return result;
+}
+
 // Pure deterministic ascending alpine cable-car track rope curve from Dam Gantry (z=-47.2, y=16.46)
 // straight into the northern mountain ridge Upper Tramway Support Tower sheave saddle (z=-237.2, y=58.0)!
 export function getCableCarTrackY(z) {
@@ -901,6 +977,7 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
     root,
     wetFloorUniforms,
     controlDoorMesh: null,
+    controlDoorHingePivot: null,
     controlDoorBasePos: null,
     controlDoorBeaconMat: null,
     blastDoor: null,
@@ -977,7 +1054,8 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
   handles.livingWorld = livingWorld;
   const signTextureCache = new Map();
 
-  // 1. Structural boxes + custom composed industrial props
+  // 1. Structural boxes + custom composed industrial props (with coplanar Z-fighting elimination!)
+  const visualBoxBounds = computeAntiZFightBoxBounds(levelData.boxes);
   for (const box of levelData.boxes) {
     if (box.zone === 'cableCar') continue;
 
@@ -1025,12 +1103,13 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
       continue;
     }
 
-    const sx = box.maxX - box.minX;
-    const sy = box.maxY - box.minY;
-    const sz = box.maxZ - box.minZ;
-    const cx = (box.minX + box.maxX) * 0.5;
-    const cy = (box.minY + box.maxY) * 0.5;
-    const cz = (box.minZ + box.maxZ) * 0.5;
+    const vBox = visualBoxBounds.get(box.id) || box;
+    const sx = vBox.maxX - vBox.minX;
+    const sy = vBox.maxY - vBox.minY;
+    const sz = vBox.maxZ - vBox.minZ;
+    const cx = (vBox.minX + vBox.maxX) * 0.5;
+    const cy = (vBox.minY + vBox.maxY) * 0.5;
+    const cz = (vBox.minZ + vBox.maxZ) * 0.5;
 
     const isBeveledHardSurface = box.tag === 'cover';
     const isOutdoorPrecastCover = box.tag === 'cover' && !box.id.startsWith('ctrl_');
@@ -1200,7 +1279,18 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
         doorDetailGrp.add(guideBrk, endGuide);
       }
 
-      // Batch all static door-face armor ribs & brackets cleanly!
+      // 3. 3 Heavy 3-Knuckle Solid-Steel Barrel Hinges along left hinge jamb (bronze bearing rings + brass grease Zerk fittings!)
+      // Mount door leaf inside a real hinge pivot at (hingeX, cy, hingeZ) so opening swings cleanly outward (-92 deg)
+      // on its physical barrel hinges — ZERO clipping into ctrl_roof, sign_ctrl_roof, hydroBarrel, or floating leaf straps!
+      const hingeX = -sx * 0.5 - 0.04;
+      const hingeZ = box.maxZ + 0.04;
+      for (const hy of [box.minY + 0.55, cy, box.maxY - 0.55]) {
+        const leafStrap = _m(createBeveledBoxGeometry(0.16, 0.18, 0.048, 0.008, 1), doorIron);
+        leafStrap.position.set(hingeX + 0.09 - cx, hy - cy, hingeZ - 0.015 - cz);
+        doorDetailGrp.add(leafStrap);
+      }
+
+      // Batch all static door-face armor ribs, brackets & moving hinge leaf straps cleanly (+0 extra DC!)
       batchStaticLevelMeshes(doorDetailGrp, []);
       mesh.add(doorDetailGrp);
       handles.reflectionHideList.push(doorDetailGrp);
@@ -1292,17 +1382,22 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
         root.add(sRib);
       }
 
-      // 3. 3 Heavy 3-Knuckle Solid-Steel Barrel Hinges along left hinge jamb (bronze bearing rings + brass grease Zerk fittings!)
-      const hingeX = -sx * 0.5 - 0.04;
-      const hingeZ = box.maxZ + 0.04;
+      // Static barrel hinges & jamb straps mounted on left concrete jamb; door leaf pivots smoothly around hinge axis!
+      const doorHingePivot = _g();
+      doorHingePivot.name = 'control_door_hinge_pivot';
+      doorHingePivot.position.set(hingeX, cy, hingeZ);
+      doorHingePivot.userData.dynamic = true;
+      root.remove(mesh);
+      mesh.position.set(cx - hingeX, 0, cz - hingeZ);
+      doorHingePivot.add(mesh);
+      root.add(doorHingePivot);
+
       for (const hy of [box.minY + 0.55, cy, box.maxY - 0.55]) {
         const jambStrap = _m(createBeveledBoxGeometry(0.18, 0.24, 0.055, 0.008, 1), doorIron);
         jambStrap.position.set(hingeX - 0.09, hy, hingeZ - 0.02);
-        const leafStrap = _m(createBeveledBoxGeometry(0.16, 0.18, 0.048, 0.008, 1), doorIron);
-        leafStrap.position.set(hingeX + 0.09, hy, hingeZ - 0.015);
         const hingePin = _m(_cy(0.030, 0.030, 0.36, 12), doorSteelWorn);
         hingePin.position.set(hingeX, hy, hingeZ);
-        root.add(jambStrap, leafStrap, hingePin);
+        root.add(jambStrap, hingePin);
         // 3 thick solid-steel barrel knuckles + 2 bronze thrust bearing rings + tiny brass grease Zerk fitting!
         for (const ky of [-0.11, 0.0, 0.11]) {
           const knuckle = _m(_cy(0.054, 0.054, 0.086, 14), doorIron);
@@ -1329,13 +1424,14 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
         root.add(keeper, wedge);
       }
 
-      // Overhead twin-rod hydraulic blast-door actuator cylinder anchored statically above doorway!
+      // Overhead twin-rod hydraulic blast-door closer cylinder anchored statically above doorway!
       const hydroBarrel = _m(_cy(0.095, 0.095, 2.2, 20), doorIron);
       hydroBarrel.rotation.z = Math.PI / 2;
       hydroBarrel.position.set(cx, box.maxY + 0.22, cz + 0.36);
       root.add(hydroBarrel);
 
       handles.controlDoorMesh = mesh;
+      handles.controlDoorHingePivot = doorHingePivot;
       handles.controlDoorBasePos = mesh.position.clone();
       handles.blastDoor = { wheelPivot, doggingBars };
     }
@@ -2213,6 +2309,7 @@ export function buildLevelScene(scene, levelData, reflectionUniforms = null) {
   // 13. Vertex-Color Static Geometry Batching (slashes Draw Calls from ~735 down to < 120!)
   const dynamicRoots = [
     ...extraDynamicRoots,
+    handles.controlDoorHingePivot || handles.controlDoorMesh,
     handles.controlDoorMesh,
     handles.recorderGroup,
     handles.cableCarGroup,
@@ -2544,7 +2641,11 @@ export function syncLevelVisuals(handles, mission, timeSeconds, departureProgres
       bar.group.position.set(-bar.dirX * retractDist, -bar.dirY * retractDist, 0);
     }
   }
-  if (handles.controlDoorMesh && handles.controlDoorBasePos) {
+  if (handles.controlDoorHingePivot) {
+    // Swing pressure bulkhead door cleanly outward (-91.8 deg) on its 3 left barrel hinges —
+    // eliminates roof, roof-sign, lintel & overhead actuator clipping!
+    handles.controlDoorHingePivot.rotation.y = -doorSeq.doorLiftProgress * (Math.PI * 0.51);
+  } else if (handles.controlDoorMesh && handles.controlDoorBasePos) {
     handles.controlDoorMesh.position.y = handles.controlDoorBasePos.y + doorSeq.doorLiftProgress * 3.1;
   }
   if (handles.controlDoorBeaconMat) {

@@ -512,7 +512,10 @@ export class GameEngine {
       });
 
       if (eEvents.bloodDrop) {
-        this.renderer.spawnBloodSplatter(eEvents.bloodDrop, { x: 0, y: 1, z: 0 }, 0.24);
+        const dropPos = this.collisionWorld.clampFloorDecalPosition(eEvents.bloodDrop, 0.12);
+        if (dropPos) {
+          this.renderer.spawnBloodSplatter(dropPos, { x: 0, y: 1, z: 0 }, 0.24);
+        }
       }
 
       for (const shot of eEvents.firedShots) {
@@ -542,8 +545,16 @@ export class GameEngine {
           if (applied) {
             this.audio.playPlayerHit();
           }
-        } else {
-          this.renderer.spawnImpact(shot.endPoint, { x: 0, y: 1, z: 0 }, false, 'concrete');
+        } else if (shot.hitNormal) {
+          const impactFloorY = this.collisionWorld.getFloorHeightBelow(shot.endPoint) + 0.03;
+          this.renderer.spawnImpact(
+            shot.endPoint,
+            shot.hitNormal,
+            false,
+            shot.hitSurface || 'concrete',
+            impactFloorY,
+            shot.hitCollider || null
+          );
         }
       }
     }
@@ -697,7 +708,8 @@ export class GameEngine {
         }
       }
       this.renderer.spawnTracer(muzzleWorld, hit.point, false, this.player.position.y);
-      this.renderer.spawnImpact(hit.point, hit.normal, false, fxSurface, this.player.position.y + 0.03);
+      const impactFloorY = this.collisionWorld.getFloorHeightBelow(hit.point) + 0.03;
+      this.renderer.spawnImpact(hit.point, hit.normal, false, fxSurface, impactFloorY, hit.collider || null);
       if (!playedCustomAudio) {
         this.audio.playImpact?.(fxSurface);
       }
@@ -749,7 +761,13 @@ export class GameEngine {
 
     if (bestEnemyHit) {
       const dmg = this.weapon.getDamageForPart(bestEnemyHit.part);
-      const dmgRes = bestEnemyHit.enemy.takeDamage(dmg, this.player.position, baseDir, bestEnemyHit.part);
+      const dmgRes = bestEnemyHit.enemy.takeDamage(
+        dmg,
+        this.player.position,
+        baseDir,
+        bestEnemyHit.part,
+        this.collisionWorld
+      );
       this.weapon.recordHit(dmgRes.killed);
       const isHead = bestEnemyHit.part === 'head';
       this.hud.triggerHitmarker(isHead, Boolean(dmgRes.killed));
@@ -764,20 +782,26 @@ export class GameEngine {
         isHead ? 'enemy_head' : 'enemy',
         bestEnemyHit.enemy.position.y + 0.03
       );
-      // Project arterial exit blood splatter onto wall behind enemy + blood droplets onto floor beneath!
+      // Project arterial exit blood splatter onto wall behind enemy (clamped inside face bounds -> zero corner overhang!)
       const behindWallHit = this.collisionWorld.raycast(bestEnemyHit.point, baseDir, 4.6, 'movement');
       if (behindWallHit) {
-        this.renderer.spawnBloodSplatter(behindWallHit.point, behindWallHit.normal, isHead ? 1.25 : 0.95);
+        this.renderer.spawnBloodSplatter(
+          behindWallHit.point,
+          behindWallHit.normal,
+          isHead ? 1.25 : 0.95,
+          behindWallHit.collider || null
+        );
       }
-      this.renderer.spawnBloodSplatter(
-        {
-          x: bestEnemyHit.point.x + baseDir.x * 0.35 + (Math.random() - 0.5) * 0.25,
-          y: bestEnemyHit.enemy.position.y + 0.025,
-          z: bestEnemyHit.point.z + baseDir.z * 0.35 + (Math.random() - 0.5) * 0.25,
-        },
-        { x: 0, y: 1, z: 0 },
-        0.55
-      );
+      // Validate floor blood splatter against walls & ledge drop-offs so blood never floats over spillway!
+      const rawFloorBlood = {
+        x: bestEnemyHit.point.x + baseDir.x * 0.35 + (Math.random() - 0.5) * 0.25,
+        y: bestEnemyHit.enemy.position.y + 0.025,
+        z: bestEnemyHit.point.z + baseDir.z * 0.35 + (Math.random() - 0.5) * 0.25,
+      };
+      const safeFloorBlood = this.collisionWorld.clampFloorDecalPosition(rawFloorBlood, 0.24);
+      if (safeFloorBlood) {
+        this.renderer.spawnBloodSplatter(safeFloorBlood, { x: 0, y: 1, z: 0 }, 0.55);
+      }
       if (dmgRes.killed) {
         this.hud.showToast(isHead ? t('toast.killHead') : t('toast.killBody'), 1.4);
       }
@@ -997,7 +1021,7 @@ export class GameEngine {
     }
 
     for (const entry of this.enemies) {
-      entry.view.sync(this.visualTime, isFrozen);
+      entry.view.sync(this.visualTime, isFrozen, this.collisionWorld);
     }
 
     if (this.phase === 'menu') {
@@ -1026,19 +1050,26 @@ export class GameEngine {
               carPosition: this.levelHandles.cableCarGroup.position,
             }
           : null;
-      // Wall-proximity automatic gun-tuck raycast & flashlight target-distance anti-overexposure raycast
+      // Wall-proximity automatic gun-tuck raycast & flashlight/muzzle-light wall anti-clipping raycast
       let wallProximity = 0;
       let flashlightHitDist = 18.0;
+      let forwardWallDist = 18.0;
       if (this.phase === 'playing') {
         const eye = this.player.getEyePosition();
         const look = this.player.getLookDirection();
-        const proxHit = this.collisionWorld.raycast(eye, look, 0.88, 'movement');
-        if (proxHit && proxHit.distance < 0.86) {
-          wallProximity = Math.max(0, Math.min(1, (0.86 - proxHit.distance) / 0.42));
+        const proxHit = this.collisionWorld.raycast(eye, look, 1.10, 'movement');
+        if (proxHit) {
+          forwardWallDist = proxHit.distance;
+          if (proxHit.distance < 0.86) {
+            wallProximity = Math.max(0, Math.min(1, (0.86 - proxHit.distance) / 0.42));
+          }
         }
         if (this.weapon.flashlightOn) {
           const flHit = this.collisionWorld.raycast(eye, look, 10.0, 'bullets');
-          if (flHit) flashlightHitDist = flHit.distance;
+          if (flHit) {
+            flashlightHitDist = flHit.distance;
+            forwardWallDist = Math.min(forwardWallDist, flHit.distance);
+          }
         }
       }
       const playerIndoors = isPositionIndoors(this.player.position);
@@ -1053,7 +1084,9 @@ export class GameEngine {
         wallProximity,
         playerIndoors,
         Boolean(this._benchConfig?.freeze),
-        this.visualTime
+        this.visualTime,
+        this.collisionWorld,
+        forwardWallDist
       );
       this.renderer.setFlashlightState?.(
         this.phase === 'playing' && this.weapon.flashlightOn,

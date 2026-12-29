@@ -144,16 +144,16 @@ export function createRainNightSkyDome() {
   };
 }
 
-// Shared GLSL roof-exclusion check keeping rain streaks & floor splashes strictly outdoors.
+// Shared GLSL roof-exclusion check aligned strictly to levelData.js roof slabs so rain streaks & floor splashes stay outdoors.
 const GLSL_SHELTER_MASK = `
   bool isSheltered(vec3 wp) {
     return
-      (wp.x > -7.6 && wp.x < 7.6 && wp.z > 45.0 && wp.z < 54.5 && wp.y < 4.7) ||
-      (wp.x > -10.6 && wp.x < 10.6 && wp.z > -22.5 && wp.z < -9.5 && wp.y < 8.8) ||
-      (wp.x > 34.8 && wp.x < 59.0 && wp.z > -1.6 && wp.z < 12.6 && wp.y < 7.0) ||
-      (wp.x > -32.4 && wp.x < -14.0 && wp.z > 2.2 && wp.z < 12.1 && wp.y < 7.4) ||
-      (wp.x > 14.0 && wp.x < 32.4 && wp.z > 2.2 && wp.z < 12.1 && wp.y < 4.5) ||
-      (wp.x > -2.8 && wp.x < 2.8 && wp.z > -50.3 && wp.z < -45.1 && wp.y < 13.4);
+      (wp.x > -7.6 && wp.x < 7.6 && wp.z > 44.95 && wp.z < 54.2 && wp.y < 5.22) ||
+      (wp.x > -10.8 && wp.x < 10.8 && wp.z > -22.6 && wp.z < -9.45 && wp.y < 9.32) ||
+      (wp.x > 34.95 && wp.x < 58.6 && wp.z > -1.55 && wp.z < 12.55 && wp.y < 7.42) ||
+      (wp.x > -32.25 && wp.x < -13.95 && wp.z > 2.25 && wp.z < 12.05 && wp.y < 7.82) ||
+      (wp.x > 13.95 && wp.x < 32.25 && wp.z > 2.25 && wp.z < 12.05 && wp.y < 4.82) ||
+      (wp.x > -2.75 && wp.x < 2.75 && wp.z > -50.25 && wp.z < -45.15 && wp.y < 13.45);
   }
 `;
 
@@ -227,16 +227,19 @@ export function createRainSystem(streakCount = 1600) {
         p.z += uTime * uWind.y;
 
         vec3 rel = mod(p - uCamPos + uBoxSize * 0.5, uBoxSize) - uBoxSize * 0.5;
-        vec3 worldPos = uCamPos + rel;
+        vec3 basePos = uCamPos + rel;
 
         vec3 streakVec = vec3(-uWind.x * 0.056, 0.54, -uWind.y * 0.056);
-        worldPos += streakVec * (1.0 - isTail);
+        vec3 headPos = basePos + streakVec;
+        vec3 worldPos = mix(headPos, basePos, isTail);
 
         float dist = length(rel.xz);
         float edgeFade = 1.0 - smoothstep(uBoxSize.x * 0.34, uBoxSize.x * 0.49, dist);
         float nearFade = smoothstep(0.9, 2.2, length(rel));
 
-        vAlpha = isSheltered(worldPos) ? 0.0 : baseAlpha * edgeFade * nearFade;
+        // Shelter-check BOTH tail & head of the 0.54m streak so raindrops never pierce down through roof ceilings!
+        bool sheltered = isSheltered(basePos) || isSheltered(headPos);
+        vAlpha = sheltered ? 0.0 : baseAlpha * edgeFade * nearFade;
         vEnd = isTail;
 
         gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);

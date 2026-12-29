@@ -7335,7 +7335,7 @@ export const SUBSTATION_BUSBAR_PORTAL_SPEC = {
   id: 'substation_115kv_busbar_portal', zone: 'zoneA',
   westCol: { x: -55.10, y: 4.0, z: -0.35 }, eastCol: { x: -45.60, y: 4.0, z: -0.35 },
   centerX: -50.35, z: -0.35, baseY: 4.0, crossBeamY: 9.20, colHalfFootprint: 0.32,
-  phaseXs: [-52.95, -50.35, -47.75], busbarY: 10.14, busbarMinZ: -3.75, busbarMaxZ: 7.45,
+  phaseXs: [-52.95, -50.35, -47.75], busbarY: 10.14, busbarMinZ: -2.40, busbarMaxZ: 7.45,
 };
 
 export function createSubstationBusbarPortal() {
